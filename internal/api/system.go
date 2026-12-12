@@ -37,6 +37,15 @@ func (s *Server) handleSystem(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
+	path, err := s.store.Backup()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"path": path})
+}
+
 func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 	stats, err := s.store.GetStats()
 	if err != nil {

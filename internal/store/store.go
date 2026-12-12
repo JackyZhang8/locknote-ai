@@ -35,6 +35,7 @@ const schemaVersion = 3
 
 // Store wraps the SQLite connection.
 type Store struct {
+	backupMu   sync.Mutex
 	tokenMu    sync.Mutex
 	db         *sql.DB
 	path       string

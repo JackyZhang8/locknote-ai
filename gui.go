@@ -99,6 +99,7 @@ func runGUI(args []string) {
 		fatal("打开数据库失败: %v", err)
 	}
 	defer func() { _ = st.Close() }()
+	defer startBackups(st)()
 
 	tokenFile := filepath.Join(dir, "token")
 	tokenDone := startup.Stage("startup.token")

@@ -2318,6 +2318,22 @@ export function startWorkspace() {
     recover.textContent = tr('恢复草稿');
     recover.onclick = function () { showRecovery(false); };
     $('exportMarkdown').after(recover);
+    var backup = document.createElement('button');
+    backup.className = 'ghost-btn';
+    backup.dataset.i18n = '备份数据库';
+    backup.textContent = tr('备份数据库');
+    backup.onclick = async function () {
+      backup.disabled = true;
+      try {
+        var result = await api('/backup', { method: 'POST', body: {} });
+        toast(tr('备份已验证：') + result.path, { ms: 12000 });
+      } catch (err) { reportActionError(err); }
+      finally { backup.disabled = false; }
+    };
+    recover.after(backup);
+    var storageHint = $('setDbPath').parentElement.previousElementSibling;
+    storageHint.dataset.i18n = '数据库和恢复草稿均为明文。请使用“备份数据库”，不要直接复制运行中的数据库。';
+    storageHint.textContent = tr(storageHint.dataset.i18n);
     $('exportMarkdown').addEventListener('click', exportBackup);
     $('importPick').addEventListener('click', function () { $('importFiles').click(); });
     $('importFiles').addEventListener('change', function (event) {

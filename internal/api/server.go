@@ -125,6 +125,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/settings", s.handleGetSettings)
 	mux.HandleFunc("PUT /api/settings", s.handlePutSettings)
 	mux.HandleFunc("GET /api/export", s.handleExportAll)
+	mux.HandleFunc("POST /api/backup", s.handleBackup)
 	mux.HandleFunc("POST /api/import", s.handleImportMarkdown)
 	mux.HandleFunc("POST /api/trash/empty", s.handleEmptyTrash)
 	mux.HandleFunc("POST /api/trash/empty-stream", s.handleEmptyTrashStream)

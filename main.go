@@ -106,6 +106,26 @@ token 选项：
 // serve
 // ---------------------------------------------------------------------------
 
+func startBackups(st *store.Store) func() {
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			if err := st.AutoBackup(time.Now()); err != nil {
+				log.Printf("数据库自动备份失败: %v", err)
+			}
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	return func() { close(stop); <-done }
+}
+
 func runServe(args []string) {
 	flags := flag.NewFlagSet("serve", flag.ExitOnError)
 	addr := flags.String("addr", envOr("LOCKNOTE_MCP_ADDR", "127.0.0.1:7420"), "监听地址")
@@ -127,6 +147,7 @@ func runServe(args []string) {
 		fatal("打开数据库失败: %v", err)
 	}
 	defer func() { _ = st.Close() }()
+	defer startBackups(st)()
 
 	tokenFile := filepath.Join(dir, "token")
 	defaultToken := ensureToken(st, tokenFile)
@@ -239,6 +260,7 @@ func runStdio(args []string) {
 		fatal("打开数据库失败: %v", err)
 	}
 	defer func() { _ = st.Close() }()
+	defer startBackups(st)()
 
 	server := mcp.NewServer(st, version, "")
 	log.Println("MCP stdio 模式已启动")

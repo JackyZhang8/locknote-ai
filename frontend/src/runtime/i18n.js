@@ -9,6 +9,9 @@
   'use strict';
 
   var DICT = {
+    '备份数据库': 'Back up database',
+    '备份已验证：': 'Verified backup: ',
+    '数据库和恢复草稿均为明文。请使用“备份数据库”，不要直接复制运行中的数据库。': 'The database and recovery drafts are plaintext. Use “Back up database” rather than copying a live database.',
     '恢复草稿': 'Recover drafts',
     '草稿已变化，请重新打开恢复窗口。': 'Draft changed. Reopen recovery to review it.',
     '请先另存为副本': 'Save a copy first',
