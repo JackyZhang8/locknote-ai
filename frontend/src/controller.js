@@ -70,6 +70,7 @@ export function startWorkspace() {
     loading: false,
     saveTimer: null,
     saveDeadline: null,
+    savePhase: 'clean',
     lastLocalEdit: 0,
     prefs: Object.assign({}, DEFAULT_PREFS),
     settingsTab: 'general'
@@ -85,7 +86,10 @@ export function startWorkspace() {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(opts.body);
     }
-    return fetch('/api' + path, init).then(function (res) {
+    return fetch('/api' + path, init).catch(function (err) {
+      if (err.name !== 'AbortError') err.networkFailure = true;
+      throw err;
+    }).then(function (res) {
       if (res.status === 204) return null;
       return res.json().catch(function () { return {}; }).then(function (data) {
         if (!res.ok) throw Object.assign(new Error(data.code && data.error ? tr(data.error) : data.error || (tr('请求失败 ') + res.status)), { status: res.status, code: data.code });
@@ -1238,9 +1242,22 @@ export function startWorkspace() {
     preview();
   }
 
+  var retrySaveTimer = null, saveAttempts = 0, saveOwner = null;
+  function resetSavePhase(note) {
+    clearTimeout(retrySaveTimer);
+    retrySaveTimer = null;
+    saveAttempts = 0;
+    saveOwner = note && note.id;
+    state.savePhase = 'clean';
+  }
   function scheduleSave() {
     if (!state.note || state.note.deletedAt) return;
+    if (saveOwner !== state.note.id) resetSavePhase(state.note);
     persistDraft();
+    if (state.savePhase === 'conflict' && hasUnsaved()) return;
+    if (state.savePhase === 'retrying' && hasUnsaved()) return;
+    if (!hasUnsaved() && !saveInFlight) resetSavePhase(state.note);
+    state.savePhase = 'dirty';
     $('saveState').textContent = tr('未保存…');
     clearTimeout(state.saveTimer);
     state.saveTimer = setTimeout(runAutosave, 650);
@@ -1249,7 +1266,7 @@ export function startWorkspace() {
 
   function runAutosave() {
     clearSaveTimers();
-    flushSave().catch(reportActionError);
+    return flushSave().catch(reportActionError);
   }
 
   function clearSaveTimers() {
@@ -1317,11 +1334,16 @@ export function startWorkspace() {
   function performSave() {
     clearSaveTimers();
     var n = state.note;
+    if (saveOwner !== (n && n.id) || state.savePhase !== 'retrying') resetSavePhase(n);
+    clearTimeout(retrySaveTimer);
+    retrySaveTimer = null;
     if (!n || n.deletedAt) return Promise.resolve();
     var title = $('docTitle').value;
     var content = $('docBody').value;
     if (title === n.title && content === n.content) {
       clearSavedDraft(n, title, content);
+      resetSavePhase(n);
+      $('saveState').textContent = tr('已保存');
       if (draftDownload) draftDownload.hidden = true;
       pendingPluginSource = null;
       return Promise.resolve();
@@ -1329,6 +1351,7 @@ export function startWorkspace() {
     persistDraft();
 
     state.lastLocalEdit = Date.now();
+    state.savePhase = 'saving';
     $('saveState').textContent = tr('保存中…');
 
     var pluginEdit = pendingPluginSource;
@@ -1353,8 +1376,12 @@ export function startWorkspace() {
         n.notebook = updated.notebook;
         $('crumbTitle').textContent = updated.title;
         if ($('docTitle').value === title) $('docTitle').value = updated.title;
-        if (hasUnsaved()) persistDraft();
-        $('saveState').textContent = tr('已保存 · ') + dateLabel(updated.updatedAt);
+        resetSavePhase(updated);
+        if (hasUnsaved()) {
+          state.savePhase = 'dirty';
+          persistDraft();
+          $('saveState').textContent = tr('未保存…');
+        } else $('saveState').textContent = tr('已保存 · ') + dateLabel(updated.updatedAt);
         updateWordCount();
         pluginEvent('note:change', { note: updated, source: updated.source, pluginId: pluginSource || undefined });
         // patch the row in place instead of a full reload
@@ -1365,6 +1392,22 @@ export function startWorkspace() {
         renderList();
       })
       .catch(function (err) {
+        if (!state.note || state.note.id !== n.id) throw err;
+        clearSaveTimers();
+        var transient = err.networkFailure && err.name === 'TypeError' || [502, 503, 504].includes(err.status) ||
+          (err.status === 500 && !err.code);
+        if (!pluginSource && transient && saveAttempts < 5 && state.note === n && hasUnsaved()) {
+          var seconds = Math.pow(2, saveAttempts++);
+          state.savePhase = 'retrying';
+          $('saveState').textContent = fmt('保存失败，{0} 秒后重试', seconds);
+          retrySaveTimer = setTimeout(function () {
+            retrySaveTimer = null;
+            if (state.note && state.note.id === n.id && state.savePhase === 'retrying') return runAutosave();
+          }, seconds * 1000);
+          err.saveReported = true;
+          throw err;
+        }
+        state.savePhase = err.status === 409 ? 'conflict' : 'failed';
         $('saveState').textContent = tr('保存失败');
         if (draftDownload) draftDownload.hidden = false;
         if (!pluginSource && err.status === 409 && state.note === n) offerDraftCopy(n);

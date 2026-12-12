@@ -30,6 +30,32 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}, storage) {
   vm.runInNewContext(source,{window, fetch, document:{getElementById:element,activeElement:null},...timers,console});
   return {app:window.testApp,rows:element('rows'),element};
 }
+test('autosave backs off five times and pauses on permanent errors', async () => {
+  const pending = new Map();
+  let status = 503;
+  const {app, element} = appHarness(async () => ({ok:false,status,json:async () => ({error:'unavailable'})}), {
+    setTimeout(callback, delay) { const handle = {callback}; pending.set(handle, delay); return handle; },
+    clearTimeout(handle) { pending.delete(handle); }
+  });
+  app.state.note = {id:'one',title:'',content:'',version:1};
+  element('docBody').value = 'dirty';
+  await assert.rejects(app.flushSave());
+  for (const delay of [1000,2000,4000,8000,16000]) {
+    assert.equal(app.state.savePhase,'retrying');
+    const [handle] = pending.keys();
+    assert.equal(pending.get(handle),delay);
+    pending.delete(handle);
+    await handle.callback();
+  }
+  assert.equal(app.state.savePhase,'failed');
+  assert.equal(pending.size,0);
+  status = 409;
+  await assert.rejects(app.flushSave());
+  app.scheduleSave();
+  assert.equal(app.state.savePhase,'conflict');
+  assert.equal(pending.size,0);
+  assert.equal(element('docBody').value,'dirty');
+});
 function draftStorage() {
   const data = new Map();
   return {get length() { return data.size; }, key:index => [...data.keys()][index],

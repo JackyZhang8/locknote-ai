@@ -9,6 +9,8 @@
   'use strict';
 
   var DICT = {
+    '保存失败，{0} 秒后重试': 'Save failed. Retrying in {0}s',
+    '已保存': 'Saved',
     '导出当前草稿': 'Export current draft',
     '磁盘空间不足，请释放空间后重试。': 'Disk full. Free up space and try again.',
     '存储位置只读或没有写入权限。': 'Storage is read-only or write access is denied.',
