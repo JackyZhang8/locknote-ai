@@ -22,11 +22,23 @@ function appHarness(fetch) {
     openForm = function (options) { window.testApp.form = options; };
     closeForm = function () {};
     refreshAll = function () { return Promise.resolve(); };
-    window.testApp = {state, selectNote, flushSave, render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
+    window.testApp = {state, selectNote, flushSave, savedThen, render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
   source = source.replace('export function startWorkspace()', 'function startWorkspace()') + '; startWorkspace();';
   vm.runInNewContext(source,{window, fetch, document:{getElementById:element,activeElement:null},setTimeout,clearTimeout,console});
   return {app:window.testApp,rows:element('rows'),element};
 }
+test('save failure blocks closing and subsequent action errors are visible', async () => {
+  const {app, element} = appHarness(async () => { throw new Error('offline'); });
+  app.state.note = {id:'original', title:'', content:'original', version:7};
+  element('docBody').value = 'draft';
+  let closed = false;
+  await app.savedThen(() => { closed = true; });
+  assert.equal(closed, false);
+  assert.match(app.message, /offline/);
+  element('docBody').value = 'original';
+  await app.savedThen(async () => { throw new Error('close failed'); });
+  assert.match(app.message, /close failed/);
+});
 test('editor conflict retains local draft and saves a copy only after confirmation', async () => {
   const requests = [];
   const {app, element} = appHarness(async (url, init) => {

@@ -424,7 +424,7 @@ export function startWorkspace() {
   }
 
   function openSettings(tab) {
-    if (hasUnsaved()) flushSave();
+    if (saveInFlight || hasUnsaved()) return savedThen(function () { openSettings(tab); });
     closeDrawer();
     $('workspace').classList.remove('focus');
     setSettingsTab(tab || state.settingsTab || 'general');
@@ -1086,7 +1086,7 @@ export function startWorkspace() {
     if (!state.note || state.note.deletedAt) return;
     $('saveState').textContent = tr('未保存…');
     clearTimeout(state.saveTimer);
-    state.saveTimer = setTimeout(function () { flushSave().catch(function () {}); }, 650);
+    state.saveTimer = setTimeout(function () { flushSave().catch(reportActionError); }, 650);
   }
 
   var saveInFlight = null;
@@ -1098,8 +1098,17 @@ export function startWorkspace() {
     saveInFlight = performSave().then(function () { saveInFlight = null; }, function (err) { saveInFlight = null; throw err; });
     return saveInFlight;
   }
-  function savedThen(action) {
-    return flushSave().then(function () { if (hasUnsaved()) return savedThen(action); return action(); }).catch(function () {});
+  function reportActionError(err) {
+    if (err && err.saveReported) return;
+    toast(err && err.message ? err.message : tr('操作失败'));
+  }
+  async function savedThen(action) {
+    try {
+      do { await flushSave(); } while (hasUnsaved());
+      return await action();
+    } catch (err) {
+      reportActionError(err);
+    }
   }
   function offerDraftCopy(note) {
     openForm({
@@ -1168,6 +1177,7 @@ export function startWorkspace() {
         $('saveState').textContent = tr('保存失败');
         if (!pluginSource && err.status === 409 && state.note === n) offerDraftCopy(n);
         else toast(tr('保存失败：') + err.message);
+        err.saveReported = true;
         throw err;
       });
   }
@@ -1808,7 +1818,7 @@ export function startWorkspace() {
         e.preventDefault(); closeSettings(); $('search').focus(); $('search').select(); return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault(); flushSave(); return;
+        e.preventDefault(); flushSave().catch(reportActionError); return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
         e.preventDefault(); newNote(); return;
