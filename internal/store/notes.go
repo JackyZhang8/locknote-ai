@@ -147,6 +147,7 @@ func (s *Store) CreateNote(in NoteInput) (*Note, error) {
 
 // NotePatch is a partial update. nil fields are left untouched.
 type NotePatch struct {
+	appendMarkdown  *string
 	ExpectedVersion *int      `json:"expectedVersion,omitempty"`
 	ForceRevision   bool      `json:"-"`
 	Title           *string   `json:"title"`
@@ -198,6 +199,16 @@ func updateNote(tx *sql.Tx, id string, p NotePatch) (*Note, error) {
 	}
 	if p.Content != nil {
 		content = *p.Content
+	}
+	if p.appendMarkdown != nil {
+		content = strings.TrimLeft(*p.appendMarkdown, "\n")
+		if body := strings.TrimRight(cur.Content, "\n"); body != "" {
+			content = body + "\n\n" + content
+		}
+		if p.Tags != nil {
+			merged := append(cur.Tags, *p.Tags...)
+			p.Tags = &merged
+		}
 	}
 	if p.Pinned != nil {
 		pinned = *p.Pinned
@@ -302,17 +313,7 @@ func updateNote(tx *sql.Tx, id string, p NotePatch) (*Note, error) {
 
 // AppendToNote appends Markdown to an existing note, separated by a blank line.
 func (s *Store) AppendToNote(id, markdown string) (*Note, error) {
-	cur, err := s.GetNote(id)
-	if err != nil {
-		return nil, err
-	}
-	body := strings.TrimRight(cur.Content, "\n")
-	add := strings.TrimLeft(markdown, "\n")
-	next := add
-	if body != "" {
-		next = body + "\n\n" + add
-	}
-	return s.UpdateNote(id, NotePatch{Content: &next})
+	return s.UpdateNote(id, NotePatch{appendMarkdown: &markdown})
 }
 
 // UpsertNote implements the "save a document from an agent" flow: if a note
@@ -350,14 +351,11 @@ func (s *Store) UpsertNote(in NoteInput) (*Note, bool, error) {
 		n, err := s.UpdateNote(existing.ID, p)
 		return n, false, err
 	default:
-		n, err := s.AppendToNote(existing.ID, in.Content)
-		if err != nil {
-			return nil, false, err
-		}
+		patch := NotePatch{appendMarkdown: &in.Content, Source: in.Source}
 		if len(in.Tags) > 0 {
-			merged := append(append([]string{}, n.Tags...), in.Tags...)
-			n, err = s.UpdateNote(existing.ID, NotePatch{Tags: &merged})
+			patch.Tags = &in.Tags
 		}
+		n, err := s.UpdateNote(existing.ID, patch)
 		return n, false, err
 	}
 }

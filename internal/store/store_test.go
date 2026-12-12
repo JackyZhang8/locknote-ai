@@ -74,6 +74,36 @@ func TestConcurrentPatchesPreserveIndependentFields(t *testing.T) {
 	}
 }
 
+func TestConcurrentAppendPreservesContentAndTags(t *testing.T) {
+	st := newTestStore(t)
+	note, err := st.CreateNote(NoteInput{Title: "log", Content: "start"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := []string{"alpha", "beta", "gamma", "delta"}
+	results := make(chan error, len(parts))
+	for _, part := range parts {
+		go func() {
+			_, _, err := st.UpsertNote(NoteInput{Title: note.Title, Content: part, Tags: []string{part}})
+			results <- err
+		}()
+	}
+	for range parts {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	got, err := st.GetNote(note.ID)
+	if err != nil || len(got.Tags) != len(parts) || got.Version != note.Version+len(parts) {
+		t.Fatalf("note = %+v, err = %v", got, err)
+	}
+	for _, part := range parts {
+		if strings.Count(got.Content, "\n\n"+part) != 1 {
+			t.Errorf("unexpected append: %q", got.Content)
+		}
+	}
+}
+
 func TestUpsertByExternalID(t *testing.T) {
 	st := newTestStore(t)
 
