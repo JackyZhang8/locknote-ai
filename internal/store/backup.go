@@ -127,7 +127,7 @@ func (s *Store) AutoBackup(now time.Time) error {
 	return nil
 }
 
-var managedBackupName = regexp.MustCompile(`^locknote-[0-9]{4}-(W[0-9]{2}|[0-9]{2}-[0-9]{2})\.db$`)
+var managedBackupName = regexp.MustCompile(`^locknote-([0-9]{4}-(W[0-9]{2}|[0-9]{2}-[0-9]{2})|[0-9]{8}T[0-9]{6}\.[0-9]{9})\.db$`)
 
 func pruneBackups(dir string, keep int) error {
 	entries, err := os.ReadDir(dir)

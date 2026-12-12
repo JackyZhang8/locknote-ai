@@ -7,6 +7,51 @@ import (
 	"time"
 )
 
+func TestMigrationRequiresSnapshotAndRejectsFutureVersion(t *testing.T) {
+	st := newTestStore(t)
+	path := st.Path()
+	if _, err := st.db.Exec("PRAGMA user_version=2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LOCKNOTE_BACKUP_DIR", path)
+	if opened, err := Open(path); err == nil {
+		opened.Close()
+		t.Fatal("migration ignored unavailable backup directory")
+	}
+	t.Setenv("LOCKNOTE_BACKUP_DIR", t.TempDir())
+	migrated, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrated.Close()
+	files, err := filepath.Glob(filepath.Join(migrated.backupRoot(), "migration", "*.db"))
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	old, err := openMaintenance(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	var version int
+	if err := old.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 2 {
+		t.Fatal(version, err)
+	}
+	if err := VerifyBackup(files[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrated.db.Exec("PRAGMA user_version=999"); err != nil {
+		t.Fatal(err)
+	}
+	if opened, err := Open(path); err == nil {
+		opened.Close()
+		t.Fatal("opened newer schema")
+	}
+}
+
 func TestRestoreVerifiesSnapshotAndNeverOverwrites(t *testing.T) {
 	st := newTestStore(t)
 	t.Setenv("LOCKNOTE_BACKUP_DIR", t.TempDir())

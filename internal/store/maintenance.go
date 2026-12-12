@@ -47,7 +47,7 @@ func MaintainDatabase(path string, repair bool) (string, error) {
 	}
 	return "", st.CheckDatabase()
 }
-func (s *Store) CheckDatabase() error {
+func (s *Store) checkTables() error {
 	rows, err := s.db.Query("PRAGMA integrity_check")
 	if err != nil {
 		return err
@@ -84,10 +84,17 @@ func (s *Store) CheckDatabase() error {
 	if bad {
 		return errors.New("foreign key integrity failed")
 	}
+	return nil
+}
+
+func (s *Store) CheckDatabase() error {
+	if err := s.checkTables(); err != nil {
+		return err
+	}
 	if !s.ftsEnabled {
 		return errors.New("full-text index is missing")
 	}
-	if _, err = s.db.Exec("INSERT INTO notes_fts(notes_fts,rank) VALUES('integrity-check',1)"); err != nil {
+	if _, err := s.db.Exec("INSERT INTO notes_fts(notes_fts,rank) VALUES('integrity-check',1)"); err != nil {
 		return fmt.Errorf("full-text integrity failed: %w", err)
 	}
 	return nil

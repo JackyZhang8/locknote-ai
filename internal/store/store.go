@@ -103,6 +103,32 @@ func (s *Store) Close() error { return s.db.Close() }
 // with tools/stress_seed.py so both writers agree on the table layout.
 
 func (s *Store) migrate() error {
+	var version, tables int
+	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		return err
+	}
+	if version > schemaVersion || version < 0 {
+		return fmt.Errorf("数据库版本 %d 不受支持，请使用兼容版本打开", version)
+	}
+	if version < schemaVersion {
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`).Scan(&tables); err != nil {
+			return err
+		}
+		if tables > 0 {
+			dir := filepath.Join(s.backupRoot(), "migration")
+			target := filepath.Join(dir, "locknote-"+time.Now().UTC().Format("20060102T150405.000000000")+".db")
+			if err := snapshot(s.db, target, (*Store).checkTables); err != nil {
+				return fmt.Errorf("升级前备份失败，已停止迁移: %w", err)
+			}
+			if err := pruneBackups(dir, 3); err != nil {
+				return err
+			}
+		}
+	}
+	return s.applySchema(version)
+}
+
+func (s *Store) applySchema(v int) error {
 	if _, err := s.db.Exec(schemaSQL); err != nil {
 		return fmt.Errorf("store: migrate: %w", err)
 	}
@@ -119,10 +145,6 @@ func (s *Store) migrate() error {
 		if err := s.ensureColumn(c.table, c.column, c.ddl); err != nil {
 			return err
 		}
-	}
-	var v int
-	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
-		return fmt.Errorf("store: read schema version: %w", err)
 	}
 	// Anything below v3 needs a one-off rebuild of the materialised columns and
 	// the FTS index. Bulk loaders may also leave user_version below 3 on

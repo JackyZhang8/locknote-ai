@@ -60,7 +60,30 @@ func restoreSnapshot(source, target string) error {
 		return err
 	}
 	defer db.Close()
-	return snapshot(db, target, checkLibrary)
+	return snapshot(db, target, prepareRestoredLibrary)
+}
+
+func prepareRestoredLibrary(st *Store) error {
+	var version int
+	if err := st.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	if version >= 0 && version < schemaVersion {
+		var count int
+		if err := st.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('notebooks','tags')`).Scan(&count); err != nil {
+			return err
+		}
+		if count != 2 {
+			return errors.New("不是可识别的旧版笔记库")
+		}
+		if err := st.checkTables(); err != nil {
+			return err
+		}
+		if err := st.applySchema(version); err != nil {
+			return err
+		}
+	}
+	return checkLibrary(st)
 }
 
 func VerifyBackup(source string) error {
