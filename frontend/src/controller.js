@@ -69,6 +69,7 @@ export function startWorkspace() {
     client: 'claude',
     loading: false,
     saveTimer: null,
+    saveDeadline: null,
     lastLocalEdit: 0,
     prefs: Object.assign({}, DEFAULT_PREFS),
     settingsTab: 'general'
@@ -1086,7 +1087,19 @@ export function startWorkspace() {
     if (!state.note || state.note.deletedAt) return;
     $('saveState').textContent = tr('未保存…');
     clearTimeout(state.saveTimer);
-    state.saveTimer = setTimeout(function () { flushSave().catch(reportActionError); }, 650);
+    state.saveTimer = setTimeout(runAutosave, 650);
+    if (state.saveDeadline === null) state.saveDeadline = setTimeout(runAutosave, 5000);
+  }
+
+  function runAutosave() {
+    clearSaveTimers();
+    flushSave().catch(reportActionError);
+  }
+
+  function clearSaveTimers() {
+    clearTimeout(state.saveTimer);
+    clearTimeout(state.saveDeadline);
+    state.saveTimer = state.saveDeadline = null;
   }
 
   var saveInFlight = null;
@@ -1132,8 +1145,7 @@ export function startWorkspace() {
     });
   }
   function performSave() {
-    clearTimeout(state.saveTimer);
-    state.saveTimer = null;
+    clearSaveTimers();
     var n = state.note;
     if (!n || n.deletedAt) return Promise.resolve();
     var title = $('docTitle').value;

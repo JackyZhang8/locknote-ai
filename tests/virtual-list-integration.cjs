@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const performanceTools = require('./runtime-helper.cjs');
 
-function appHarness(fetch) {
+function appHarness(fetch, timers = {setTimeout, clearTimeout}) {
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) elements.set(id, {
@@ -23,10 +23,10 @@ function appHarness(fetch) {
     closeForm = function () {};
     refreshAll = function () { return Promise.resolve(); };
     queueChangeRefresh = function () {};
-    window.testApp = {state, selectNote, newNote, flushSave, savedThen, handleChange, refreshChanges,
+    window.testApp = {state, selectNote, newNote, flushSave, savedThen, handleChange, refreshChanges, scheduleSave,
       render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
   source = source.replace('export function startWorkspace()', 'function startWorkspace()') + '; startWorkspace();';
-  vm.runInNewContext(source,{window, fetch, document:{getElementById:element,activeElement:null},setTimeout,clearTimeout,console});
+  vm.runInNewContext(source,{window, fetch, document:{getElementById:element,activeElement:null},...timers,console});
   return {app:window.testApp,rows:element('rows'),element};
 }
 test('save failure blocks closing and subsequent action errors are visible', async () => {
@@ -62,6 +62,23 @@ test('editor conflict retains local draft and saves a copy only after confirmati
   assert.equal(requests[1].url, '/api/notes');
   assert.equal(requests[1].body.content, 'my draft');
   assert.equal(app.state.note.id, 'copy');
+});
+test('continuous typing keeps a single fixed autosave deadline', async () => {
+  const timers = new Map();
+  const {app, element} = appHarness(async () => { throw new Error('offline'); }, {
+    setTimeout(callback, delay) { timers.set(callback, delay); return callback; },
+    clearTimeout(callback) { timers.delete(callback); }
+  });
+  app.state.note = {id:'id',version:1,title:'',content:''};
+  element('docBody').value = 'editing';
+  app.scheduleSave();
+  const deadline = [...timers.keys()].find(callback => timers.get(callback) === 5000);
+  for (let index = 0; index < 20; index++) app.scheduleSave();
+  assert.equal(timers.get(deadline), 5000);
+  assert.equal(timers.size, 2);
+  deadline();
+  assert.equal(timers.size, 0);
+  await assert.rejects(app.flushSave(), /offline/);
 });
 test('refresh retries failed events and ignores stale versions', async () => {
   let attempts = 0;
