@@ -802,11 +802,10 @@ func (s *Store) BatchAction(ids []string, action, notebookID string) (int, error
 		case "unpin":
 			err = s.SetPinned(id, false)
 		case "move":
-			var nb string
-			if notebookID != "" {
-				nb = s.notebookNameByID(notebookID)
+			_, err = s.UpdateNote(id, NotePatch{NotebookID: &notebookID})
+			if err != nil {
+				return done, err
 			}
-			err = s.MoveNote(id, nb)
 		default:
 			return done, fmt.Errorf("unknown action %q", action)
 		}
@@ -815,12 +814,6 @@ func (s *Store) BatchAction(ids []string, action, notebookID string) (int, error
 		}
 	}
 	return done, nil
-}
-
-func (s *Store) notebookNameByID(id string) string {
-	var name string
-	_ = s.db.QueryRow(`SELECT name FROM notebooks WHERE id = ?`, id).Scan(&name)
-	return name
 }
 
 // ---------------------------------------------------------------------------

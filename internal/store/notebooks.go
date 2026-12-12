@@ -196,15 +196,16 @@ func (s *Store) DeleteNotebook(id string) error {
 
 // resolveNotebook maps a name/id to a notebook row id, optionally creating it.
 func resolveNotebook(tx *sql.Tx, id, name string, create bool) (string, string, error) {
-	if strings.TrimSpace(id) != "" {
+	if id != "" {
 		var nbName string
 		err := tx.QueryRow(`SELECT name FROM notebooks WHERE id = ?`, id).Scan(&nbName)
 		if err == nil {
 			return id, nbName, nil
 		}
-		if err != sql.ErrNoRows {
-			return "", "", err
+		if err == sql.ErrNoRows {
+			return "", "", fmt.Errorf("笔记本不存在：%s", id)
 		}
+		return "", "", err
 	}
 	name = strings.TrimSpace(name)
 	if name == "" {

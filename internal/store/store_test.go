@@ -120,6 +120,25 @@ func TestUpsertScopesTitleToNotebook(t *testing.T) {
 	}
 }
 
+func TestInvalidMoveKeepsNotebook(t *testing.T) {
+	st := newTestStore(t)
+	note, err := st.CreateNote(NoteInput{Title: "move", Notebook: "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := "missing"
+	if _, err := st.UpdateNote(note.ID, NotePatch{NotebookID: &missing}); err == nil {
+		t.Fatal("invalid target accepted")
+	}
+	if count, err := st.BatchAction([]string{note.ID}, "move", missing); err == nil || count != 0 {
+		t.Fatalf("count=%d err=%v", count, err)
+	}
+	got, err := st.GetNote(note.ID)
+	if err != nil || got.NotebookID != note.NotebookID {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+}
+
 func TestUpsertByExternalID(t *testing.T) {
 	st := newTestStore(t)
 
