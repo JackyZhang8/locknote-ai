@@ -9,6 +9,12 @@
   'use strict';
 
   var DICT = {
+    '导出当前草稿': 'Export current draft',
+    '磁盘空间不足，请释放空间后重试。': 'Disk full. Free up space and try again.',
+    '存储位置只读或没有写入权限。': 'Storage is read-only or write access is denied.',
+    '数据库正忙，请稍后重试。': 'Database busy. Try again shortly.',
+    '数据库可能损坏，请保留原文件并检查备份。': 'The database may be damaged. Preserve the original and check your backups.',
+    '存储不可用，请检查磁盘连接和数据目录。': 'Storage unavailable. Check your drive and data directory.',
     '备份数据库': 'Back up database',
     '备份已验证：': 'Verified backup: ',
     '数据库和恢复草稿均为明文。请使用“备份数据库”，不要直接复制运行中的数据库。': 'The database and recovery drafts are plaintext. Use “Back up database” rather than copying a live database.',

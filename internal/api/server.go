@@ -259,6 +259,24 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = enc.Encode(v)
 }
 
+func writeStorageError(w http.ResponseWriter, err error, fallback int) {
+	problem := store.ClassifyStorageError(err)
+	if problem == nil {
+		writeError(w, fallback, err.Error())
+		return
+	}
+	status := http.StatusInternalServerError
+	switch problem.Code {
+	case "DISK_FULL":
+		status = http.StatusInsufficientStorage
+	case "READ_ONLY":
+		status = http.StatusForbidden
+	case "DATABASE_BUSY", "STORAGE_UNAVAILABLE":
+		status = http.StatusServiceUnavailable
+	}
+	writeJSON(w, status, problem)
+}
+
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]any{"error": msg})
 }

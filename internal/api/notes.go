@@ -40,7 +40,7 @@ func (s *Server) handleListNotes(w http.ResponseWriter, r *http.Request) {
 
 	notes, total, err := s.store.ListNotes(f)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeStorageError(w, err, http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -55,6 +55,10 @@ func (s *Server) handleGetNote(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	note, err := s.store.GetNote(id)
 	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			writeStorageError(w, err, http.StatusInternalServerError)
+			return
+		}
 		writeError(w, http.StatusNotFound, "笔记不存在")
 		return
 	}
@@ -87,7 +91,7 @@ func (s *Server) handleCreateNote(w http.ResponseWriter, r *http.Request) {
 		Source:     "web",
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeStorageError(w, err, http.StatusInternalServerError)
 		return
 	}
 	s.Broadcast("note.created", note)
@@ -115,7 +119,7 @@ func (s *Server) handleUpdateNote(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "笔记不存在")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeStorageError(w, err, http.StatusInternalServerError)
 		return
 	}
 	s.Broadcast("note.updated", note)
@@ -126,6 +130,10 @@ func (s *Server) handleDeleteNote(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	note, err := s.store.GetNote(id)
 	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			writeStorageError(w, err, http.StatusInternalServerError)
+			return
+		}
 		writeError(w, http.StatusNotFound, "笔记不存在")
 		return
 	}
@@ -135,7 +143,7 @@ func (s *Server) handleDeleteNote(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusConflict, "只能永久删除回收站中的笔记")
 				return
 			}
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeStorageError(w, err, http.StatusInternalServerError)
 			return
 		}
 		s.Broadcast("note.deleted", note)
@@ -143,7 +151,7 @@ func (s *Server) handleDeleteNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.store.SoftDelete(id); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeStorageError(w, err, http.StatusInternalServerError)
 		return
 	}
 	s.Broadcast("note.deleted", note)
@@ -154,7 +162,7 @@ func (s *Server) handleRestoreNote(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := s.store.Restore(id); err != nil {
 		if !errors.Is(err, store.ErrNotFound) {
-			writeError(w, http.StatusConflict, err.Error())
+			writeStorageError(w, err, http.StatusConflict)
 			return
 		}
 		writeError(w, http.StatusNotFound, "回收站里没有这篇笔记")
@@ -162,7 +170,7 @@ func (s *Server) handleRestoreNote(w http.ResponseWriter, r *http.Request) {
 	}
 	note, err := s.store.GetNote(id)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeStorageError(w, err, http.StatusInternalServerError)
 		return
 	}
 	s.Broadcast("note.updated", note)
@@ -185,7 +193,7 @@ func (s *Server) handleBatchNotes(w http.ResponseWriter, r *http.Request) {
 	}
 	done, err := s.store.BatchAction(req.IDs, req.Action, req.NotebookID)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeStorageError(w, err, http.StatusBadRequest)
 		return
 	}
 	s.publishEvent(Event{Type: "notes.batch", Title: req.Action})
@@ -195,7 +203,7 @@ func (s *Server) handleBatchNotes(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListRevisions(w http.ResponseWriter, r *http.Request) {
 	revs, err := s.store.Revisions(r.PathValue("id"), 20)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeStorageError(w, err, http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"revisions": revs})
@@ -227,7 +235,7 @@ func (s *Server) handleRestoreRevision(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "笔记已变化，请重新对比后恢复")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeStorageError(w, err, http.StatusInternalServerError)
 		return
 	}
 	s.Broadcast("note.updated", note)
@@ -284,7 +292,7 @@ func (s *Server) handleGetRevision(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDiscardPlaceholder(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DiscardPlaceholder(r.PathValue("id")); err != nil {
-		writeError(w, 500, err.Error())
+		writeStorageError(w, err, 500)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

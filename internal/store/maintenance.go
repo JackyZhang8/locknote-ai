@@ -12,7 +12,11 @@ import (
 
 // Maintenance avoids migrations, seeding and implicit index repair.
 func openMaintenance(path string) (*Store, error) {
-	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("database does not exist: %s", path)
 	}
 	db, err := sql.Open("sqlite", "file:"+path+"?mode=rw&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")

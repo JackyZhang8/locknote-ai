@@ -210,6 +210,15 @@ func (s *Server) defaultNotebookForAI(tc *Context, notebook string) string {
 	return tc.Store.GetSetting("ui.aiNotebook", "")
 }
 
+func storageFailure(format string, err error) ToolResult {
+	if problem := store.ClassifyStorageError(err); problem != nil {
+		result := errorResult("%s", problem.Message)
+		result.StructuredContent = problem
+		return result
+	}
+	return errorResult(format, err)
+}
+
 func (s *Server) handleSaveNote(tc *Context, args map[string]any) ToolResult {
 	content := firstNonEmpty(argString(args, "content"), argString(args, "markdown"), argString(args, "body"), argString(args, "text"))
 	if strings.TrimSpace(content) == "" {
@@ -232,7 +241,7 @@ func (s *Server) handleSaveNote(tc *Context, args map[string]any) ToolResult {
 
 	note, created, err := tc.Store.UpsertNote(in)
 	if err != nil {
-		return errorResult("保存失败：%v", err)
+		return storageFailure("保存失败：%v", err)
 	}
 
 	// UpsertNote returns created=false for every "existing note" branch, so
@@ -443,7 +452,7 @@ func (s *Server) handleUpdateNote(tc *Context, args map[string]any) ToolResult {
 		if err == store.ErrNotFound {
 			return errorResult("找不到 id 为 %s 的笔记。", id)
 		}
-		return errorResult("更新失败：%v", err)
+		return storageFailure("更新失败：%v", err)
 	}
 	s.record(tc, "note.updated", note.ID, note.Title, toolSummary(note))
 	s.notifyChange("note.updated", note)
@@ -468,7 +477,7 @@ func (s *Server) handleAppendNote(tc *Context, args map[string]any) ToolResult {
 		if err == store.ErrNotFound {
 			return errorResult("找不到 id 为 %s 的笔记。", id)
 		}
-		return errorResult("追加失败：%v", err)
+		return storageFailure("追加失败：%v", err)
 	}
 	s.record(tc, "note.appended", note.ID, note.Title, toolSummary(note))
 	s.notifyChange("note.updated", note)

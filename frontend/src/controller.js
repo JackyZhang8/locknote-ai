@@ -88,7 +88,7 @@ export function startWorkspace() {
     return fetch('/api' + path, init).then(function (res) {
       if (res.status === 204) return null;
       return res.json().catch(function () { return {}; }).then(function (data) {
-        if (!res.ok) throw Object.assign(new Error(data.error || (tr('请求失败 ') + res.status)), { status: res.status });
+        if (!res.ok) throw Object.assign(new Error(data.code && data.error ? tr(data.error) : data.error || (tr('请求失败 ') + res.status)), { status: res.status, code: data.code });
         return data;
       });
     });
@@ -890,6 +890,7 @@ export function startWorkspace() {
   }
 
   function renderEditor() {
+    if (draftDownload) draftDownload.hidden = true;
     var n = state.note;
     var has = !!n && n.id === state.selectedId;
     $('doc').classList.toggle('hidden', !has);
@@ -1300,13 +1301,31 @@ export function startWorkspace() {
       }
     });
   }
+  var draftDownload;
+  function downloadEditorDraft() {
+    var title = $('docTitle').value;
+    var content = (title ? '# ' + title + '\n\n' : '') + $('docBody').value;
+    var url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }));
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = 'locknote-draft-' + Date.now() + '.md';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+  }
   function performSave() {
     clearSaveTimers();
     var n = state.note;
     if (!n || n.deletedAt) return Promise.resolve();
     var title = $('docTitle').value;
     var content = $('docBody').value;
-    if (title === n.title && content === n.content) { clearSavedDraft(n, title, content); pendingPluginSource = null; return Promise.resolve(); }
+    if (title === n.title && content === n.content) {
+      clearSavedDraft(n, title, content);
+      if (draftDownload) draftDownload.hidden = true;
+      pendingPluginSource = null;
+      return Promise.resolve();
+    }
     persistDraft();
 
     state.lastLocalEdit = Date.now();
@@ -1323,6 +1342,7 @@ export function startWorkspace() {
         clearSavedDraft(n, title, content);
         if (pendingPluginSource === pluginEdit) pendingPluginSource = null;
         if (!state.note || state.note.id !== n.id) return;
+        if (draftDownload) draftDownload.hidden = true;
         state.note = updated;
         n.title = updated.title;
         n.content = updated.content;
@@ -1346,6 +1366,7 @@ export function startWorkspace() {
       })
       .catch(function (err) {
         $('saveState').textContent = tr('保存失败');
+        if (draftDownload) draftDownload.hidden = false;
         if (!pluginSource && err.status === 409 && state.note === n) offerDraftCopy(n);
         else toast(tr('保存失败：') + err.message);
         err.saveReported = true;
@@ -1894,6 +1915,13 @@ export function startWorkspace() {
   /* ------------------------------------------------------------ listeners */
 
   function bind() {
+    draftDownload = document.createElement('button');
+    draftDownload.className = 'ghost-btn';
+    draftDownload.dataset.i18n = '导出当前草稿';
+    draftDownload.textContent = tr('导出当前草稿');
+    draftDownload.hidden = true;
+    draftDownload.onclick = downloadEditorDraft;
+    $('saveState').after(draftDownload);
     $('addNoteTag').addEventListener('click', function () {
       var open = $('noteTagPicker').classList.contains('hidden');
       $('noteTagPicker').classList.toggle('hidden', !open);
