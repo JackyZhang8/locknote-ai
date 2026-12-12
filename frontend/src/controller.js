@@ -2357,6 +2357,11 @@ export function startWorkspace() {
     var imported = importedNotesChanged;
     var aiChange = latestAIChange;
     var pluginChanges = Array.from(pendingPluginChanges.values());
+    function notifyPlugin(change) {
+      if (pendingPluginChanges.get(change.noteId) !== change) return;
+      pendingPluginChanges.delete(change.noteId);
+      pluginEvent('note:change', change);
+    }
     latestAIChange = null;
     changedNoteIds = new Set();
     importedNotesChanged = false;
@@ -2383,14 +2388,10 @@ export function startWorkspace() {
       refreshRetry = null;
       retryDelay = 1000;
       if (aiChange) toast(tr('AI 写入《') + aiChange.title + tr('》'), { ai: true });
-      pluginChanges.forEach(function (change) {
-        if (pendingPluginChanges.get(change.noteId) === change) {
-          pendingPluginChanges.delete(change.noteId);
-          pluginEvent('note:change', change);
-        }
-      });
+      pluginChanges.forEach(notifyPlugin);
       if ($('drawer').classList.contains('show') && state.tab === 'activity') return loadActivity();
     }, function (err) {
+      pluginChanges.filter(function (change) { return change.type === 'note.deleted'; }).forEach(notifyPlugin);
       ids.forEach(function (id) { changedNoteIds.add(id); });
       importedNotesChanged = importedNotesChanged || imported;
       latestAIChange = latestAIChange || aiChange;
