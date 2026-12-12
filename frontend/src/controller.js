@@ -857,14 +857,20 @@ export function startWorkspace() {
       return api('/notes/' + note.id + '/discard-placeholder', { method:'POST' }).then(function () { state.notes = state.notes.filter(function (item) { return item.id !== note.id; }); renderList(); loadMeta(); loadStats(); }).catch(function () {});
     }
   }
+  var selectionToken = 0;
   function selectNote(id, opts) {
     closeTagPicker();
-    if (saveInFlight || hasUnsaved()) return savedThen(function () { selectNote(id, opts); });
+    if (saveInFlight || hasUnsaved()) return savedThen(function () { return selectNote(id, opts); });
+    var token = ++selectionToken;
     discardSessionDraft(id);
     state.selectedId = id;
     state.preview = false;
     renderList();
     return api('/notes/' + encodeURIComponent(id)).then(function (note) {
+      if (token !== selectionToken || state.selectedId !== id) return;
+      if (saveInFlight || hasUnsaved()) {
+        return savedThen(function () { if (token === selectionToken) return selectNote(id, opts); });
+      }
       state.note = note;
       // 默认视图可在设置里改：auto = AI 笔记/首屏用阅读，edit/preview 强制。
       var mode = state.prefs.editorMode || 'auto';
@@ -874,6 +880,9 @@ export function startWorkspace() {
       renderEditor();
       renderLibrary();
     }).catch(function (err) {
+      if (token !== selectionToken || state.selectedId !== id) return;
+      state.selectedId = state.note && state.note.id;
+      renderList();
       toast(err.message);
       if (opts && opts.boot) throw err;
     });

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const performanceTools = require('./runtime-helper.cjs');
 
-function appHarness() {
+function appHarness(fetch) {
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) elements.set(id, {
@@ -16,11 +16,26 @@ function appHarness() {
   }
   const window = {LNListPerformance:performanceTools,LNI18N:{tr:s=>s},LNReactUI:{renderRegion(el,html){el.innerHTML=html;}}};
   let source = fs.readFileSync('frontend/src/controller.js','utf8');
-  source=source.replace('  init();', '  window.testApp = {state:state, render:renderList, window:renderListWindow, model:function(){return virtualModel;}};');
+  source=source.replace('  init();', `
+    renderEditor = renderLibrary = closeTagPicker = function () {};
+    toast = function (message) { window.testApp.message = message; };
+    window.testApp = {state, selectNote, render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
   source = source.replace('export function startWorkspace()', 'function startWorkspace()') + '; startWorkspace();';
-  vm.runInNewContext(source,{window, document:{getElementById:element,activeElement:null},setTimeout,clearTimeout,console});
-  return {app:window.testApp,rows:element('rows')};
+  vm.runInNewContext(source,{window, fetch, document:{getElementById:element,activeElement:null},setTimeout,clearTimeout,console});
+  return {app:window.testApp,rows:element('rows'),element};
 }
+test('late note response cannot replace a newer selection', async () => {
+  const requests = [];
+  const {app} = appHarness(() => new Promise(resolve => requests.push(resolve)));
+  const first = app.selectNote('first');
+  const last = app.selectNote('last');
+  requests[1]({ok:true, json:async () => ({id:'last', source:'web'})});
+  await last;
+  requests[0]({ok:true, json:async () => ({id:'first', source:'web'})});
+  await first;
+  assert.equal(app.state.note.id, 'last');
+  assert.equal(app.state.selectedId, 'last');
+});
 test('actual app renders bounded HTML, selected and checked notes after deep scrolling',()=>{
   const {app,rows}=appHarness();
   app.state.notes=Array.from({length:30000},(_,i)=>({
