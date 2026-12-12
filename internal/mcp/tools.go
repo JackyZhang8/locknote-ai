@@ -12,7 +12,7 @@ import (
 // tools returns every tool definition. The descriptions are written for an LLM
 // reader: they explain *when* to use the tool, not just what it does.
 func (s *Server) tools() []Tool {
-	return []Tool{
+	tools := []Tool{
 		{
 			Name:  "save_note",
 			Title: "保存笔记",
@@ -195,6 +195,20 @@ func (s *Server) tools() []Tool {
 			handler:     s.handleOverview,
 		},
 	}
+	for _, tool := range tools {
+		if receiptTool(tool.Name) {
+			tool.InputSchema["properties"].(map[string]any)["request_id"] = str("可选，最多128字节。重试同一操作时复用，24小时内相同客户端只提交一次。批量保存将整批提交或回滚。")
+		}
+	}
+	return tools
+}
+
+func receiptTool(name string) bool {
+	switch name {
+	case "save_note", "save_notes", "update_note", "append_to_note", "move_note", "delete_note", "restore_note":
+		return true
+	}
+	return false
 }
 
 // ---------------------------------------------------------------------------
@@ -207,7 +221,7 @@ func (s *Server) defaultNotebookForAI(tc *Context, notebook string) string {
 	if strings.TrimSpace(notebook) != "" {
 		return notebook
 	}
-	return tc.Store.GetSetting("ui.aiNotebook", "")
+	return tc.notes().GetSetting("ui.aiNotebook", "")
 }
 
 func storageFailure(format string, err error) ToolResult {
@@ -239,7 +253,7 @@ func (s *Server) handleSaveNote(tc *Context, args map[string]any) ToolResult {
 		in.Pinned = &pinned
 	}
 
-	note, created, err := tc.Store.UpsertNote(in)
+	note, created, err := tc.notes().UpsertNote(in)
 	if err != nil {
 		return storageFailure("保存失败：%v", err)
 	}
@@ -255,10 +269,10 @@ func (s *Server) handleSaveNote(tc *Context, args map[string]any) ToolResult {
 	if !skipped {
 		if created {
 			s.record(tc, "note.created", note.ID, note.Title, toolSummary(note))
-			s.notifyChange("note.created", note)
+			s.notifyChange(tc, "note.created", note)
 		} else {
 			s.record(tc, "note.updated", note.ID, note.Title, toolSummary(note))
-			s.notifyChange("note.updated", note)
+			s.notifyChange(tc, "note.updated", note)
 		}
 	}
 
@@ -327,7 +341,7 @@ func (s *Server) handleSaveNotes(tc *Context, args map[string]any) ToolResult {
 		}
 		tags := append(append([]string{}, commonTags...), argStrings(m, "tags")...)
 
-		n, created, err := tc.Store.UpsertNote(store.NoteInput{
+		n, created, err := tc.notes().UpsertNote(store.NoteInput{
 			Title:      argString(m, "title"),
 			Content:    content,
 			Notebook:   nb,
@@ -360,10 +374,13 @@ func (s *Server) handleSaveNotes(tc *Context, args map[string]any) ToolResult {
 			updatedCount++
 		}
 		s.record(tc, kind, n.ID, n.Title, toolSummary(n))
-		s.notifyChange(kind, n)
+		s.notifyChange(tc, kind, n)
 		lines = append(lines, fmt.Sprintf("%d. %s《%s》 · %s · id %s", i+1, label, n.Title, orDash(n.NotebookName), n.ID))
 	}
 
+	if tc.writer != nil && failed > 0 {
+		return errorResult("批量保存失败，已回滚全部条目：%d 项失败", failed)
+	}
 	text := fmt.Sprintf("共处理 %d 篇笔记（成功 %d，失败 %d；新建 %d，更新 %d，跳过 %d）。\n\n%s",
 		len(raw), len(saved), failed, createdCount, updatedCount, skippedCount, strings.Join(lines, "\n"))
 	return textResultWithData(text, map[string]any{
@@ -438,11 +455,11 @@ func (s *Server) handleUpdateNote(tc *Context, args map[string]any) ToolResult {
 		patch.Pinned = &p
 	}
 
-	note, err := tc.Store.UpdateNote(id, patch)
+	note, err := tc.notes().UpdateNote(id, patch)
 	if err != nil {
 		if err == store.ErrVersionConflict && patch.ExpectedVersion != nil {
 			data := map[string]any{"code": "VERSION_CONFLICT", "expectedVersion": *patch.ExpectedVersion}
-			if current, readErr := tc.Store.GetNote(id); readErr == nil {
+			if current, readErr := tc.notes().GetNote(id); readErr == nil {
 				data["currentVersion"] = current.Version
 			}
 			result := errorResult("笔记已变化，请重新读取并合并")
@@ -455,7 +472,7 @@ func (s *Server) handleUpdateNote(tc *Context, args map[string]any) ToolResult {
 		return storageFailure("更新失败：%v", err)
 	}
 	s.record(tc, "note.updated", note.ID, note.Title, toolSummary(note))
-	s.notifyChange("note.updated", note)
+	s.notifyChange(tc, "note.updated", note)
 
 	return textResultWithData(fmt.Sprintf("已更新《%s》。\n- id: %s\n- 笔记本: %s\n- %s\n- 链接: %s",
 		note.Title, note.ID, orDash(note.NotebookName), noteFacts(note), s.noteLink(note)),
@@ -472,7 +489,7 @@ func (s *Server) handleAppendNote(tc *Context, args map[string]any) ToolResult {
 	if id == "" {
 		return errorResult("id 不能为空：请先确认要追加到哪篇笔记。")
 	}
-	note, err := tc.Store.AppendToNote(id, content)
+	note, err := tc.notes().AppendToNote(id, content)
 	if err != nil {
 		if err == store.ErrNotFound {
 			return errorResult("找不到 id 为 %s 的笔记。", id)
@@ -480,7 +497,7 @@ func (s *Server) handleAppendNote(tc *Context, args map[string]any) ToolResult {
 		return storageFailure("追加失败：%v", err)
 	}
 	s.record(tc, "note.appended", note.ID, note.Title, toolSummary(note))
-	s.notifyChange("note.updated", note)
+	s.notifyChange(tc, "note.updated", note)
 
 	return textResultWithData(fmt.Sprintf("已追加 %d 字到《%s》（现共 %d 字）。\n- 链接: %s",
 		textutil.WordCount(content), note.Title, note.WordCount, s.noteLink(note)),
@@ -493,18 +510,18 @@ func (s *Server) handleMoveNote(tc *Context, args map[string]any) ToolResult {
 		return errorResult("id 不能为空。")
 	}
 	nb := argString(args, "notebook")
-	if err := tc.Store.MoveNote(id, nb); err != nil {
+	if err := tc.notes().MoveNote(id, nb); err != nil {
 		if err == store.ErrNotFound {
 			return errorResult("找不到 id 为 %s 的笔记。", id)
 		}
 		return errorResult("移动失败：%v", err)
 	}
-	note, err := tc.Store.GetNote(id)
+	note, err := tc.notes().GetNote(id)
 	if err != nil {
 		return errorResult("移动后读取失败：%v", err)
 	}
 	s.record(tc, "note.moved", note.ID, note.Title, "移动到 "+orDash(note.NotebookName))
-	s.notifyChange("note.updated", note)
+	s.notifyChange(tc, "note.updated", note)
 	return textResult("已把《%s》移动到「%s」。", note.Title, orDash(note.NotebookName))
 }
 
@@ -513,24 +530,24 @@ func (s *Server) handleDeleteNote(tc *Context, args map[string]any) ToolResult {
 	if id == "" {
 		return errorResult("id 不能为空。")
 	}
-	note, err := tc.Store.GetNote(id)
+	note, err := tc.notes().GetNote(id)
 	if err != nil {
 		return errorResult("找不到 id 为 %s 的笔记。", id)
 	}
 	hard, _ := argBool(args, "hard")
 	if hard {
-		if err := tc.Store.HardDelete(id); err != nil {
+		if err := tc.notes().HardDelete(id); err != nil {
 			return errorResult("永久删除失败：%v", err)
 		}
 		s.record(tc, "note.deleted", id, note.Title, "永久删除")
-		s.notifyChange("note.deleted", note)
+		s.notifyChange(tc, "note.deleted", note)
 		return textResult("已永久删除《%s》。", note.Title)
 	}
-	if err := tc.Store.SoftDelete(id); err != nil {
+	if err := tc.notes().SoftDelete(id); err != nil {
 		return errorResult("删除失败：%v", err)
 	}
 	s.record(tc, "note.trashed", id, note.Title, "移到回收站")
-	s.notifyChange("note.deleted", note)
+	s.notifyChange(tc, "note.deleted", note)
 	return textResult("已把《%s》移到回收站，可以在 Locknote 里恢复。", note.Title)
 }
 
@@ -539,18 +556,18 @@ func (s *Server) handleRestoreNote(tc *Context, args map[string]any) ToolResult 
 	if id == "" {
 		return errorResult("id 不能为空。")
 	}
-	if err := tc.Store.Restore(id); err != nil {
+	if err := tc.notes().Restore(id); err != nil {
 		if err == store.ErrNotFound {
 			return errorResult("回收站里没有 id 为 %s 的笔记。", id)
 		}
 		return errorResult("恢复失败：%v", err)
 	}
-	note, err := tc.Store.GetNote(id)
+	note, err := tc.notes().GetNote(id)
 	if err != nil {
 		return errorResult("恢复后读取失败：%v", err)
 	}
 	s.record(tc, "note.restored", note.ID, note.Title, "从回收站恢复")
-	s.notifyChange("note.updated", note)
+	s.notifyChange(tc, "note.updated", note)
 	return textResult("已恢复《%s》。", note.Title)
 }
 
@@ -736,7 +753,7 @@ func (s *Server) noteLink(n *store.Note) string {
 
 func (s *Server) lookupNote(tc *Context, id, title, notebook string) (*store.Note, error) {
 	if id != "" {
-		n, err := tc.Store.GetNote(id)
+		n, err := tc.notes().GetNote(id)
 		if err == store.ErrNotFound {
 			return nil, fmt.Errorf("找不到 id 为 %s 的笔记", id)
 		}
@@ -745,7 +762,7 @@ func (s *Server) lookupNote(tc *Context, id, title, notebook string) (*store.Not
 	if strings.TrimSpace(title) == "" {
 		return nil, fmt.Errorf("请提供笔记 id，或提供 title 用于查找")
 	}
-	n, err := tc.Store.FindNoteByTitle(title, notebook)
+	n, err := tc.notes().FindNoteByTitle(title, notebook)
 	if err == store.ErrNotFound {
 		return nil, fmt.Errorf("找不到标题为「%s」的笔记", title)
 	}

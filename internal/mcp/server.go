@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -23,12 +24,14 @@ type SessionInfo struct {
 
 // Context is passed to every tool handler.
 type Context struct {
-	Ctx       context.Context
-	Store     *store.Store
-	Session   *SessionInfo
-	Tool      string
-	Transport string
-	Client    string
+	writer      store.NoteWriter
+	afterCommit []func()
+	Ctx         context.Context
+	Store       *store.Store
+	Session     *SessionInfo
+	Tool        string
+	Transport   string
+	Client      string
 }
 
 // Server is the MCP server. It is safe for concurrent use: all state lives in
@@ -197,11 +200,56 @@ func (s *Server) callTool(ctx context.Context, req *Request, sess *SessionInfo) 
 		Client:    sess.ClientName,
 	}
 
-	res := tool.handler(tc, params.Arguments)
+	res := s.executeTool(tc, tool, params.Arguments)
 	if res.Content == nil {
 		res.Content = []Content{}
 	}
 	return res, nil
+}
+
+func (tc *Context) notes() store.NoteWriter {
+	if tc.writer != nil {
+		return tc.writer
+	}
+	return tc.Store
+}
+
+func (s *Server) executeTool(tc *Context, tool *Tool, args map[string]any) ToolResult {
+	raw, supplied := args["request_id"]
+	if !supplied {
+		return tool.handler(tc, args)
+	}
+	key, ok := raw.(string)
+	if !ok || strings.TrimSpace(key) == "" || len(key) > 128 || !receiptTool(tool.Name) {
+		return errorResult("request_id 无效或该工具不支持幂等请求")
+	}
+	payload, err := json.Marshal([]any{tool.Name, args})
+	if err != nil {
+		return errorResult("请求参数无效")
+	}
+	digest := sha256.Sum256(payload)
+	var result ToolResult
+	stored, err := tc.Store.WriteOnce(tc.Ctx, tc.Client, key, digest[:], func(writer store.NoteWriter) ([]byte, error) {
+		tc.writer = writer
+		result = tool.handler(tc, args)
+		if result.IsError {
+			return nil, nil
+		}
+		return json.Marshal(result)
+	})
+	if err != nil {
+		return storageFailure("幂等请求失败：%v", err)
+	}
+	if stored != nil {
+		if err := json.Unmarshal(stored, &result); err != nil {
+			return errorResult("无法读取已保存的请求结果")
+		}
+	} else if !result.IsError {
+		for _, publish := range tc.afterCommit {
+			publish()
+		}
+	}
+	return result
 }
 
 func (s *Server) toolByName(name string) *Tool {
@@ -223,8 +271,12 @@ func (s *Server) toolList() []Tool {
 }
 
 // notifyChange tells the UI something changed.
-func (s *Server) notifyChange(kind string, n *store.Note) {
+func (s *Server) notifyChange(tc *Context, kind string, n *store.Note) {
 	if s.OnChange != nil && n != nil {
+		if tc.writer != nil {
+			tc.afterCommit = append(tc.afterCommit, func() { s.OnChange(kind, n) })
+			return
+		}
 		s.OnChange(kind, n)
 	}
 }
@@ -235,7 +287,12 @@ func (s *Server) record(tc *Context, kind, noteID, title, detail string) {
 	if tc.Client != "" {
 		actor = tc.Client
 	}
-	s.Store.RecordActivity(kind, tc.Tool, noteID, title, detail, actor)
+	record := func() { s.Store.RecordActivity(kind, tc.Tool, noteID, title, detail, actor) }
+	if tc.writer != nil {
+		tc.afterCommit = append(tc.afterCommit, record)
+		return
+	}
+	record()
 }
 
 // noteFacts describes tags and length, without repeating the notebook.

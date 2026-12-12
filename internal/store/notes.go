@@ -461,9 +461,12 @@ func readNote(db noteReader, id string) (*Note, error) {
 
 // FindNoteByTitle looks a note up by title (optionally scoped to a notebook).
 func (s *Store) FindNoteByTitle(title, notebook string) (*Note, error) {
+	return findNoteByTitle(s.db, title, notebook)
+}
+func findNoteByTitle(db noteReader, title, notebook string) (*Note, error) {
 	q := noteSelect + ` WHERE n.deleted_at IS NULL AND lower(n.title) = lower(?)
 		AND (? = '' OR COALESCE(nb.name, '') = ?) ORDER BY n.updated_at DESC LIMIT 1`
-	row := s.db.QueryRow(q, strings.TrimSpace(title), strings.TrimSpace(notebook), strings.TrimSpace(notebook))
+	row := db.QueryRow(q, strings.TrimSpace(title), strings.TrimSpace(notebook), strings.TrimSpace(notebook))
 	n, err := scanNote(row)
 	if err == sql.ErrNoRows {
 		return nil, ErrNotFound
@@ -471,7 +474,10 @@ func (s *Store) FindNoteByTitle(title, notebook string) (*Note, error) {
 	if err != nil {
 		return nil, err
 	}
-	tags, _ := noteTags(s.db, n.ID)
+	tags, err := noteTags(db, n.ID)
+	if err != nil {
+		return nil, err
+	}
 	n.Tags = tags
 	n.Excerpt = textutil.Excerpt(n.Content, 160)
 	return n, nil
@@ -667,37 +673,32 @@ func (s *Store) AllLiveNotes() ([]*Note, error) {
 
 // SoftDelete moves a note to the trash.
 func (s *Store) SoftDelete(id string) error {
-	res, err := s.db.Exec(softDeleteSQL,
-		nowString(), nowString(), id)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	now := nowString()
+	return execOne(s.db, softDeleteSQL, now, now, id)
 }
 
 // Restore brings a note back from the trash.
 func (s *Store) Restore(id string) error {
-	res, err := s.db.Exec(restoreSQL,
-		nowString(), id)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return execOne(s.db, restoreSQL, nowString(), id)
 }
 
 // HardDelete removes a note permanently.
 func (s *Store) HardDelete(id string) error {
-	res, err := s.db.Exec(`DELETE FROM notes WHERE id = ? AND deleted_at IS NOT NULL`, id)
+	return execOne(s.db, hardDeleteSQL, id)
+}
+
+const hardDeleteSQL = `DELETE FROM notes WHERE id = ? AND deleted_at IS NOT NULL`
+
+func execOne(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, query string, args ...any) error {
+	res, err := db.Exec(query, args...)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
 		return ErrNotFound
 	}
 	return nil

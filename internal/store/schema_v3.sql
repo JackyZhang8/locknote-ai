@@ -82,6 +82,16 @@ CREATE TABLE IF NOT EXISTS activity (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS write_receipts (
+    client TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    digest BLOB NOT NULL,
+    result BLOB NOT NULL,
+    expires INTEGER NOT NULL,
+    PRIMARY KEY (client, request_id)
+);
+CREATE INDEX IF NOT EXISTS idx_write_receipt_expiry ON write_receipts(expires);
+
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

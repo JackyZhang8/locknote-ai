@@ -630,8 +630,11 @@ func (s *Store) GetStats() (Stats, error) {
 
 // GetSetting reads a setting value, returning def when absent.
 func (s *Store) GetSetting(key, def string) string {
+	return getSetting(s.db, key, def)
+}
+func getSetting(db noteReader, key, def string) string {
 	var v string
-	if err := s.db.QueryRow(`SELECT value FROM settings WHERE key = ?`, key).Scan(&v); err != nil {
+	if err := db.QueryRow(`SELECT value FROM settings WHERE key = ?`, key).Scan(&v); err != nil {
 		return def
 	}
 	return v

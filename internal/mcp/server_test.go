@@ -87,6 +87,48 @@ func TestUpdateNoteExpectedVersion(t *testing.T) {
 	}
 }
 
+func TestWriteReceiptSurvivesReopenAndRejectsChangedPayload(t *testing.T) {
+	server, st := newTestServer(t)
+	note, err := st.CreateNote(store.NoteInput{Content: "start"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := &SessionInfo{Initialized: true, ClientName: "client"}
+	args := map[string]any{"request_id": "append-1", "id": note.ID, "content": "once"}
+	first := callToolResult(t, server, session, "append_to_note", args)
+	if first.IsError {
+		t.Fatal(first)
+	}
+	other, err := store.Open(st.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	server = NewServer(other, "test", "")
+	server.OnChange = func(string, *store.Note) { t.Error("replayed event") }
+	for range 3 {
+		result := callToolResult(t, server, session, "append_to_note", args)
+		if result.IsError || toolText(result) != toolText(first) {
+			t.Fatal(result)
+		}
+	}
+	args["content"] = "different"
+	if !callToolResult(t, server, session, "append_to_note", args).IsError {
+		t.Fatal("accepted different payload")
+	}
+	got, err := st.GetNote(note.ID)
+	if err != nil || got.Content != "start\n\nonce" {
+		t.Fatal(got, err)
+	}
+	batch := map[string]any{"request_id": "batch", "notes": []any{map[string]any{"title": "rollback", "content": "first"}, nil}}
+	if !callToolResult(t, server, session, "save_notes", batch).IsError {
+		t.Fatal("invalid batch committed")
+	}
+	if _, err := st.FindNoteByTitle("rollback", ""); err != store.ErrNotFound {
+		t.Fatal(err)
+	}
+}
+
 func toolText(res *ToolResult) string {
 	var b strings.Builder
 	for _, c := range res.Content {
