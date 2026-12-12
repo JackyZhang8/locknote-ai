@@ -1170,11 +1170,10 @@ export function startWorkspace() {
   function deleteOrRestore(ids) {
     if (!ids.length) { toast(tr('请先选择笔记')); return; }
     var restoring = state.scope === 'trash';
-    var jobs = ids.map(function (id) {
-      if (restoring) return api('/notes/' + id + '/restore', { method: 'POST' });
-      return api('/notes/' + id, { method: 'DELETE' });
-    });
-    Promise.all(jobs).then(function () {
+    var request = ids.length > 1
+      ? api('/notes/batch', { method: 'POST', body: { ids: ids, action: restoring ? 'restore' : 'delete' } })
+      : api('/notes/' + ids[0] + (restoring ? '/restore' : ''), { method: restoring ? 'POST' : 'DELETE' });
+    return request.then(function () {
       state.chosen.clear();
       state.multi = false;
       toast(restoring ? tr('已恢复 ') + ids.length + tr(' 篇笔记') : tr('已移到回收站，可前往恢复'), restoring ? {} : { ms: 8000, undo: ids.slice() });
@@ -1999,9 +1998,7 @@ export function startWorkspace() {
     $('batchPin').addEventListener('click', function () {
       if (!state.chosen.size) { toast(tr('请先选择笔记')); return; }
       var ids = Array.from(state.chosen);
-      Promise.all(ids.map(function (id) {
-        return api('/notes/' + id, { method: 'PATCH', body: { pinned: true } });
-      })).then(function () {
+      api('/notes/batch', { method: 'POST', body: { ids: ids, action: 'pin' } }).then(function () {
         state.multi = false; state.chosen.clear();
         toast(tr('已置顶 ') + ids.length + tr(' 篇'));
         return refreshAll();
@@ -2013,9 +2010,7 @@ export function startWorkspace() {
       if (!v) return;
       var ids = Array.from(state.chosen);
       var notebookId = v === '__none' ? '' : v;
-      Promise.all(ids.map(function (id) {
-        return api('/notes/' + id, { method: 'PATCH', body: { notebookId: notebookId, notebook: v === '__none' ? '' : undefined } });
-      })).then(function () {
+      api('/notes/batch', { method: 'POST', body: { ids: ids, action: 'move', notebookId: notebookId } }).then(function () {
         state.multi = false; state.chosen.clear();
         toast(tr('已移动所选笔记'));
         return refreshAll();

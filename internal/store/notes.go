@@ -787,33 +787,44 @@ func (s *Store) BatchAction(ids []string, action, notebookID string) (int, error
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	done := 0
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
 	for _, id := range ids {
-		var err error
+		var result sql.Result
 		switch action {
 		case "delete":
-			err = s.SoftDelete(id)
+			now := nowString()
+			result, err = tx.Exec(`UPDATE notes SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`, now, now, id)
 		case "restore":
-			err = s.Restore(id)
+			result, err = tx.Exec(`UPDATE notes SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NOT NULL`, nowString(), id)
 		case "purge":
-			err = s.HardDelete(id)
-		case "pin":
-			err = s.SetPinned(id, true)
-		case "unpin":
-			err = s.SetPinned(id, false)
+			result, err = tx.Exec(`DELETE FROM notes WHERE id = ?`, id)
+		case "pin", "unpin":
+			pinned := action == "pin"
+			_, err = updateNote(tx, id, NotePatch{Pinned: &pinned})
 		case "move":
-			_, err = s.UpdateNote(id, NotePatch{NotebookID: &notebookID})
-			if err != nil {
-				return done, err
-			}
+			_, err = updateNote(tx, id, NotePatch{NotebookID: &notebookID})
 		default:
-			return done, fmt.Errorf("unknown action %q", action)
+			return 0, fmt.Errorf("unknown action %q", action)
 		}
-		if err == nil {
-			done++
+		if err == nil && result != nil {
+			var affected int64
+			affected, err = result.RowsAffected()
+			if err == nil && affected != 1 {
+				err = ErrNotFound
+			}
+		}
+		if err != nil {
+			return 0, fmt.Errorf("%s %s: %w", action, id, err)
 		}
 	}
-	return done, nil
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return len(ids), nil
 }
 
 // ---------------------------------------------------------------------------
