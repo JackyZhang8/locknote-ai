@@ -1186,12 +1186,19 @@ export function startWorkspace() {
 
   function newNote() {
     if (saveInFlight || hasUnsaved()) return savedThen(newNote);
+    var token = ++selectionToken;
+    var original = state.note;
     discardSessionDraft();
     closeSettings();
     var body = { title: '', content: '', tags: [] };
     if (state.scope.indexOf('notebook:') === 0) body.notebookId = state.scope.slice(9);
     if (state.scope.indexOf('tag:') === 0) body.tags = [state.scope.slice(4)];
-    api('/notes', { method: 'POST', body: body }).then(function (note) {
+    return api('/notes', { method: 'POST', body: body }).then(function (note) {
+      if (token !== selectionToken || (original && original.id) !== (state.note && state.note.id) || saveInFlight || hasUnsaved()) {
+        return api('/notes/' + note.id + '/discard-placeholder', { method:'POST' }).then(function () {
+          return refreshAll({ keepSelection: true });
+        });
+      }
       sessionDrafts.add(note.id);
       state.scope = body.notebookId ? state.scope : (state.scope === 'trash' ? 'all' : state.scope);
       state.query = '';
@@ -1201,8 +1208,9 @@ export function startWorkspace() {
       state.selectedId = note.id;
       state.note = note;
       state.preview = false;
+      renderEditor();
       return refreshAll({ keepSelection: true }).then(function () {
-        renderEditor();
+        if (token !== selectionToken || state.selectedId !== note.id) return;
         $('docTitle').focus();
         toast(tr('已新建笔记') + (note.notebook ? ' · ' + note.notebook : ''));
       });
@@ -2217,6 +2225,7 @@ export function startWorkspace() {
     closeSettings();
     if (saveInFlight || hasUnsaved()) return savedThen(function () { navigate(scope, searchActive); });
     discardSessionDraft();
+    selectionToken++;
     state.scope = scope;
     state.searchActive = !!searchActive;
     state.multi = false;
@@ -2332,9 +2341,11 @@ export function startWorkspace() {
     importedNotesChanged = false;
     return refreshAll({ keepSelection: true }).then(function () {
       var selected = state.note && state.note.id;
+      var token = selectionToken;
       if (selected && (imported || ids.has(selected))) {
         return api('/notes/' + selected).then(function (note) {
-          if (state.note && state.note.id === selected && !hasUnsaved() && !saveInFlight) {
+          if (token === selectionToken && state.selectedId === selected && state.note && state.note.id === selected &&
+              state.note.version <= note.version && !hasUnsaved() && !saveInFlight && !historyWriteInFlight) {
             state.note = note; renderEditor();
           }
         });

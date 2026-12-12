@@ -17,12 +17,12 @@ function appHarness(fetch) {
   const window = {LNListPerformance:performanceTools,LNI18N:{tr:s=>s},LNReactUI:{renderRegion(el,html){el.innerHTML=html;}}};
   let source = fs.readFileSync('frontend/src/controller.js','utf8');
   source=source.replace('  init();', `
-    renderEditor = renderLibrary = closeTagPicker = function () {};
+    renderEditor = renderLibrary = closeTagPicker = closeSettings = function () {};
     toast = function (message) { window.testApp.message = message; };
     openForm = function (options) { window.testApp.form = options; };
     closeForm = function () {};
     refreshAll = function () { return Promise.resolve(); };
-    window.testApp = {state, selectNote, flushSave, savedThen, render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
+    window.testApp = {state, selectNote, newNote, flushSave, savedThen, render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
   source = source.replace('export function startWorkspace()', 'function startWorkspace()') + '; startWorkspace();';
   vm.runInNewContext(source,{window, fetch, document:{getElementById:element,activeElement:null},setTimeout,clearTimeout,console});
   return {app:window.testApp,rows:element('rows'),element};
@@ -60,6 +60,18 @@ test('editor conflict retains local draft and saves a copy only after confirmati
   assert.equal(requests[1].url, '/api/notes');
   assert.equal(requests[1].body.content, 'my draft');
   assert.equal(app.state.note.id, 'copy');
+});
+test('slow creation does not steal focus from a later selection', async () => {
+  let finish;
+  const {app} = appHarness((url, init) => url === '/api/notes' && init.method === 'POST'
+    ? new Promise(resolve => { finish = resolve; })
+    : Promise.resolve({ok:true,json:async () => ({id:'selected',source:'web'})}));
+  const creating = app.newNote();
+  await app.selectNote('selected');
+  finish({ok:true,json:async () => ({id:'late'})});
+  await creating;
+  assert.equal(app.state.note.id, 'selected');
+  assert.equal(app.state.selectedId, 'selected');
 });
 test('late note response cannot replace a newer selection', async () => {
   const requests = [];
