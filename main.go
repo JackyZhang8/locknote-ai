@@ -48,6 +48,8 @@ func main() {
 	}
 
 	switch cmd {
+	case "restore-db", "verify-backup":
+		runRecovery(cmd, args)
 	case "check-db", "repair-indexes":
 		runMaintenance(cmd, args)
 	case "serve", "web", "run":
@@ -81,6 +83,8 @@ func usage() {
   locknote-ai version            显示版本
   locknote-ai check-db -data DIR  检查数据库与 FTS（先关闭应用）
   locknote-ai repair-indexes -data DIR  一致性备份后修复索引
+  locknote-ai verify-backup -from FILE  校验数据库快照
+  locknote-ai restore-db -from FILE -to NEW_DIR  恢复到新目录，不覆盖原库
 
 通用选项：
   -addr 127.0.0.1:7420   监听地址（默认只监听本机）
@@ -398,6 +402,27 @@ func isAddrInUse(err error) bool {
 func fatal(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "错误: "+format+"\n", args...)
 	os.Exit(1)
+}
+
+func runRecovery(command string, args []string) {
+	flags := flag.NewFlagSet(command, flag.ExitOnError)
+	source := flags.String("from", "", "数据库备份文件")
+	dir := flags.String("to", "", "尚不存在的恢复目录")
+	_ = flags.Parse(args)
+	if *source == "" || flags.NArg() != 0 {
+		fatal("请用 -from 指定数据库备份文件")
+	}
+	if command == "verify-backup" {
+		if err := store.VerifyBackup(*source); err != nil {
+			fatal("备份验证失败: %v", err)
+		}
+		fmt.Println("备份验证通过")
+		return
+	}
+	if err := store.RestoreDatabase(*source, *dir); err != nil {
+		fatal("恢复失败: %v", err)
+	}
+	fmt.Printf("已恢复到 %s，原库未变。请使用 -data %q 打开。\n", *dir, *dir)
 }
 
 func runMaintenance(command string, args []string) {

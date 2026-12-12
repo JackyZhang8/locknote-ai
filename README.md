@@ -117,6 +117,18 @@ Markdown 备份不包含空笔记本、未使用标签、历史版本、偏好�
 
 ### 完整数据库备份
 
+桌面、serve 和 stdio 启动后及每小时检查当日和当周是否已有快照。默认保存在数据目录的 `backups/locknote.db/`，保留 7 份日备份和 4 份周备份。可用 `LOCKNOTE_BACKUP_DIR` 指定其他磁盘上的目录，按库路径隔离。设置中的「备份数据库」会另外写入 `manual/`，不自动清理。备份包含明文笔记，请保护目录权限。备份失败会记入日志，不会清理上一份快照。
+
+退出应用后，使用同一数据库结构版本的可信备份，恢复至一个**尚不存在**的目录（父目录需已存在）：
+
+~~~bash
+locknote-ai verify-backup -from /path/to/backup.db
+locknote-ai restore-db -from /path/to/backup.db -to /path/to/recovered
+locknote-ai -data /path/to/recovered
+~~~
+
+恢复会校验数据表、SQLite 完整性、外键和全文索引。原库不被替换；检查恢复内容后再决定是否切换数据目录。恢复目录不包含原令牌文件，启动后请重新配置客户端。备份不包含 WebView 或浏览器中的明文编辑草稿；它们按数据库路径和窗口会话隔离。重新打开相同环境和笔记库，可在启动提示或设置中的「恢复草稿」对比、恢复或另存。清除站点数据、存储配额不足或更换浏览器都可能使草稿不可用。
+
 运行中的 SQLite 可能有 WAL 文件，单独复制数据库文件不保证完整。使用 SQLite 在线备份，在终端打开：
 
 ~~~bash

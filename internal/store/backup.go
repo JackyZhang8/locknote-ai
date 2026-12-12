@@ -86,7 +86,7 @@ func (s *Store) backupTo(target string) error {
 		return err
 	}
 	defer source.Close()
-	return snapshot(source.db, target, (*Store).CheckDatabase)
+	return snapshot(source.db, target, checkLibrary)
 }
 
 func (s *Store) Backup() (string, error) {

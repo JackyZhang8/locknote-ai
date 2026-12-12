@@ -7,6 +7,55 @@ import (
 	"time"
 )
 
+func TestRestoreVerifiesSnapshotAndNeverOverwrites(t *testing.T) {
+	st := newTestStore(t)
+	t.Setenv("LOCKNOTE_BACKUP_DIR", t.TempDir())
+	note, err := st.CreateNote(NoteInput{Content: "before", Notebook: "journal", Tags: []string{"important"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup, err := st.Backup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyBackup(backup); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AppendToNote(note.ID, "later"); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "restored")
+	if err := RestoreDatabase(backup, target); err != nil {
+		t.Fatal(err)
+	}
+	if err := RestoreDatabase(backup, target); err == nil {
+		t.Fatal("overwrote existing library")
+	}
+	copyStore, err := Open(filepath.Join(target, "locknote.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer copyStore.Close()
+	got, err := copyStore.GetNote(note.ID)
+	if err != nil || got.Content != "before" || got.NotebookName != "journal" || len(got.Tags) != 1 {
+		t.Fatal(got, err)
+	}
+	current, err := st.GetNote(note.ID)
+	if err != nil || current.Content != "before\n\nlater" {
+		t.Fatal(current, err)
+	}
+	bad := filepath.Join(t.TempDir(), "bad.db")
+	if err := os.WriteFile(bad, []byte("truncated"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RestoreDatabase(bad, target+"-bad"); err == nil {
+		t.Fatal("accepted invalid snapshot")
+	}
+	if _, err := os.Stat(target + "-bad"); !os.IsNotExist(err) {
+		t.Fatal("failed restore left a library")
+	}
+}
+
 func TestBackupIncludesWALAndRotatesOnlyManagedFiles(t *testing.T) {
 	st := newTestStore(t)
 	t.Setenv("LOCKNOTE_BACKUP_DIR", t.TempDir())
