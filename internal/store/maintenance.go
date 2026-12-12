@@ -41,6 +41,11 @@ func openMaintenance(path string) (*Store, error) {
 
 // Stop the application and other database writers before maintenance.
 func MaintainDatabase(path string, repair bool) (string, error) {
+	lease, err := libraryLock(path+".active.lock", false, false)
+	if err != nil {
+		return "", err
+	}
+	defer lease.Close()
 	st, err := openMaintenance(path)
 	if err != nil {
 		return "", err

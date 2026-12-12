@@ -62,6 +62,29 @@ func New(cfg Config) *Server {
 // Hub fans out change notifications to connected browsers (SSE).
 func (s *Server) Hub() *Hub { return s.hub }
 
+func (s *Server) WatchLibrary() func() {
+	stop, done := make(chan struct{}), make(chan struct{})
+	previous, _ := s.store.DataVersion()
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(2 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				version, err := s.store.DataVersion()
+				if err == nil && version != previous {
+					previous = version
+					s.publishEvent(Event{Type: "library.changed"})
+				}
+			}
+		}
+	}()
+	return func() { close(stop); <-done }
+}
+
 // Broadcast pushes a note change to every open UI.
 func (s *Server) Broadcast(kind string, note *store.Note) {
 	if note == nil {

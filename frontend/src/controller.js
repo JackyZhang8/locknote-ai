@@ -2662,7 +2662,7 @@ export function startWorkspace() {
     }
     if (data.noteId) changedNoteIds.add(data.noteId);
     if (data.noteId && data.source && data.source !== 'web' && !data.source.startsWith('plugin:')) latestAIChange = data;
-    if (data.type === 'notes.imported' || data.type === 'notes.batch') importedNotesChanged = true;
+    if (data.type === 'notes.imported' || data.type === 'notes.batch' || data.type === 'library.changed') importedNotesChanged = true;
     queueChangeRefresh();
   }
 

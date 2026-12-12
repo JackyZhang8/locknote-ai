@@ -175,6 +175,7 @@ func runServe(args []string) {
 		RequireToken: !api.LocalOnly(*addr),
 	})
 	mcpServer.OnChange = apiServer.Broadcast
+	defer apiServer.WatchLibrary()()
 
 	// 先占端口再打印横幅：端口被占用时不要先报一遍「启动成功」。
 	ln, err := net.Listen("tcp", *addr)

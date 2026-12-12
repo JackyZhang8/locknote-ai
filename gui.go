@@ -151,6 +151,7 @@ func runGUI(args []string) {
 
 	// All writes share the same SSE and desktop notification path.
 	mcpServer.OnChange = apiServer.Broadcast
+	defer apiServer.WatchLibrary()()
 
 	// 桌面窗口自己走 Wails 的资源服务 + 进程内 handler；
 	// 这个 HTTP 端口是留给浏览器和 MCP 客户端的。

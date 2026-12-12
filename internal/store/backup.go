@@ -92,6 +92,11 @@ func (s *Store) backupTo(target string) error {
 func (s *Store) Backup() (string, error) {
 	s.backupMu.Lock()
 	defer s.backupMu.Unlock()
+	lease, err := libraryLock(s.path+".backup.lock", false, true)
+	if err != nil {
+		return "", err
+	}
+	defer lease.Close()
 	target := filepath.Join(s.backupRoot(), "manual", time.Now().UTC().Format("20060102T150405.000000000")+".db")
 	if err := s.backupTo(target); err != nil {
 		return "", err
@@ -102,6 +107,11 @@ func (s *Store) Backup() (string, error) {
 func (s *Store) AutoBackup(now time.Time) error {
 	s.backupMu.Lock()
 	defer s.backupMu.Unlock()
+	lease, err := libraryLock(s.path+".backup.lock", false, true)
+	if err != nil {
+		return err
+	}
+	defer lease.Close()
 	year, week := now.ISOWeek()
 	for _, plan := range []struct {
 		kind, stamp string

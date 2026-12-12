@@ -12,6 +12,11 @@ import (
 func (s *Store) EnsureGlobalToken(file string) (string, error) {
 	s.tokenMu.Lock()
 	defer s.tokenMu.Unlock()
+	lease, err := libraryLock(s.path+".token.lock", false, true)
+	if err != nil {
+		return "", err
+	}
+	defer lease.Close()
 	raw, err := os.ReadFile(file)
 	token := strings.TrimSpace(string(raw))
 	if err == nil && strings.HasPrefix(token, "locknote_") && s.VerifyToken(token) {
@@ -28,6 +33,11 @@ func (s *Store) EnsureGlobalToken(file string) (string, error) {
 func (s *Store) RotateGlobalToken(file string) (string, error) {
 	s.tokenMu.Lock()
 	defer s.tokenMu.Unlock()
+	lease, err := libraryLock(s.path+".token.lock", false, true)
+	if err != nil {
+		return "", err
+	}
+	defer lease.Close()
 	return s.rotateGlobalToken(file)
 }
 

@@ -242,6 +242,34 @@ func TestNoteStateVersion(t *testing.T) {
 	}
 }
 
+func TestSharedLibraryDetectsChangesAndExcludesMaintenance(t *testing.T) {
+	first := newTestStore(t)
+	other, err := Open(first.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	before, err := first.DataVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.CreateNote(NoteInput{Content: "external"}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := first.DataVersion()
+	if err != nil || after == before {
+		t.Fatal(before, after, err)
+	}
+	if _, err := MaintainDatabase(first.Path(), true); err == nil {
+		t.Fatal("maintenance ran while library open")
+	}
+	other.Close()
+	first.Close()
+	if _, err := MaintainDatabase(first.Path(), false); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUpsertByExternalID(t *testing.T) {
 	st := newTestStore(t)
 

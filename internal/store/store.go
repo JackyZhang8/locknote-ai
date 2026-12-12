@@ -35,6 +35,9 @@ const schemaVersion = 3
 
 // Store wraps the SQLite connection.
 type Store struct {
+	lease      *os.File
+	closeOnce  sync.Once
+	closeErr   error
 	backupMu   sync.Mutex
 	tokenMu    sync.Mutex
 	db         *sql.DB
@@ -55,6 +58,20 @@ func Open(path string) (*Store, error) {
 		}
 	}
 
+	startupLock, err := libraryLock(path+".startup.lock", false, true)
+	if err != nil {
+		return nil, err
+	}
+	defer startupLock.Close()
+	lease, err := libraryLock(path+".active.lock", true, false)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if lease != nil {
+			_ = lease.Close()
+		}
+	}()
 	dsn := "file:" + path +
 		"?_txlock=immediate&_pragma=busy_timeout(5000)" +
 		"&_pragma=journal_mode(WAL)" +
@@ -90,6 +107,7 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	s.lease, lease = lease, nil
 	return s, nil
 }
 
@@ -97,7 +115,15 @@ func Open(path string) (*Store, error) {
 func (s *Store) Path() string { return s.path }
 
 // Close closes the underlying database.
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	s.closeOnce.Do(func() {
+		s.closeErr = s.db.Close()
+		if s.lease != nil {
+			s.closeErr = errors.Join(s.closeErr, s.lease.Close())
+		}
+	})
+	return s.closeErr
+}
 
 // schemaSQL is embedded from schema_v3.sql (see indexes.go), which is shared
 // with tools/stress_seed.py so both writers agree on the table layout.
