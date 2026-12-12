@@ -19,11 +19,36 @@ function appHarness(fetch) {
   source=source.replace('  init();', `
     renderEditor = renderLibrary = closeTagPicker = function () {};
     toast = function (message) { window.testApp.message = message; };
-    window.testApp = {state, selectNote, render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
+    openForm = function (options) { window.testApp.form = options; };
+    closeForm = function () {};
+    refreshAll = function () { return Promise.resolve(); };
+    window.testApp = {state, selectNote, flushSave, render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
   source = source.replace('export function startWorkspace()', 'function startWorkspace()') + '; startWorkspace();';
   vm.runInNewContext(source,{window, fetch, document:{getElementById:element,activeElement:null},setTimeout,clearTimeout,console});
   return {app:window.testApp,rows:element('rows'),element};
 }
+test('editor conflict retains local draft and saves a copy only after confirmation', async () => {
+  const requests = [];
+  const {app, element} = appHarness(async (url, init) => {
+    const body = JSON.parse(init.body);
+    requests.push({url, body});
+    if (init.method === 'PATCH') return {ok:false, status:409, json:async () => ({error:'conflict'})};
+    return {ok:true, json:async () => ({...body, id:'copy', version:1})};
+  });
+  app.state.note = {id:'original', title:'test', content:'original', version:7};
+  app.state.selectedId = 'original';
+  element('docTitle').value = 'test';
+  element('docBody').value = 'my draft';
+  await assert.rejects(app.flushSave(), /conflict/);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].body.expectedVersion, 7);
+  assert.equal(element('docBody').value, 'my draft');
+  assert.equal(app.state.note.version, 7);
+  await app.form.onSubmit();
+  assert.equal(requests[1].url, '/api/notes');
+  assert.equal(requests[1].body.content, 'my draft');
+  assert.equal(app.state.note.id, 'copy');
+});
 test('late note response cannot replace a newer selection', async () => {
   const requests = [];
   const {app} = appHarness(() => new Promise(resolve => requests.push(resolve)));

@@ -87,7 +87,7 @@ export function startWorkspace() {
     return fetch('/api' + path, init).then(function (res) {
       if (res.status === 204) return null;
       return res.json().catch(function () { return {}; }).then(function (data) {
-        if (!res.ok) throw new Error(data.error || (tr('请求失败 ') + res.status));
+        if (!res.ok) throw Object.assign(new Error(data.error || (tr('请求失败 ') + res.status)), { status: res.status });
         return data;
       });
     });
@@ -1057,9 +1057,9 @@ export function startWorkspace() {
     renderNoteTags();
     // Flush pending text before changing metadata; never replace the editor DOM.
     flushSave().then(function () {
-      return api('/notes/' + note.id, { method: 'PATCH', body: { tags: tags } });
+      return api('/notes/' + note.id, { method: 'PATCH', body: { tags: tags, expectedVersion: note.version } });
     }).then(function (updated) {
-      if (state.note && state.note.id === note.id) {
+      if (state.note && state.note.id === note.id && state.note.version < updated.version) {
         state.note.tags = updated.tags;
         state.note.updatedAt = updated.updatedAt;
         state.note.version = updated.version;
@@ -1101,6 +1101,27 @@ export function startWorkspace() {
   function savedThen(action) {
     return flushSave().then(function () { if (hasUnsaved()) return savedThen(action); return action(); }).catch(function () {});
   }
+  function offerDraftCopy(note) {
+    openForm({
+      mode: 'confirm', title: tr('保存冲突'), confirmText: tr('另存为副本'),
+      hint: tr('原笔记已变化。另存副本可保留双方内容，取消则继续编辑本地草稿。'),
+      onSubmit: function () {
+        if (state.note !== note || pendingPluginSource) throw new Error(tr('笔记已变化，请重新保存'));
+        var title = $('docTitle').value, content = $('docBody').value;
+        return api('/notes', { method: 'POST', body: {
+          title: (title || tr('未命名笔记')) + tr('（副本）'), content: content, tags: note.tags
+        } }).then(function (copy) {
+          closeForm();
+          if (state.note === note && $('docTitle').value === title && $('docBody').value === content) {
+            state.selectedId = copy.id;
+            state.note = copy;
+            renderEditor();
+          }
+          return refreshAll({ keepSelection: true });
+        });
+      }
+    });
+  }
   function performSave() {
     clearTimeout(state.saveTimer);
     state.saveTimer = null;
@@ -1118,7 +1139,7 @@ export function startWorkspace() {
     var pluginSource = pluginEdit && pluginEdit.pluginId;
     var operation = pluginSource
       ? pluginRequest(pluginSource, '/notes/' + encodeURIComponent(n.id), 'PATCH', { title: title, content: content, expectedVersion: pluginEdit.expectedVersion })
-      : api('/notes/' + n.id, { method: 'PATCH', body: { title: title, content: content } });
+      : api('/notes/' + n.id, { method: 'PATCH', body: { title: title, content: content, expectedVersion: n.version } });
     return operation
       .then(function (updated) {
         if (pendingPluginSource === pluginEdit) pendingPluginSource = null;
@@ -1127,6 +1148,7 @@ export function startWorkspace() {
         n.title = updated.title;
         n.content = updated.content;
         n.updatedAt = updated.updatedAt;
+        n.version = updated.version;
         n.excerpt = updated.excerpt;
         n.tags = updated.tags;
         n.notebook = updated.notebook;
@@ -1144,7 +1166,8 @@ export function startWorkspace() {
       })
       .catch(function (err) {
         $('saveState').textContent = tr('保存失败');
-        toast(tr('保存失败：') + err.message);
+        if (!pluginSource && err.status === 409 && state.note === n) offerDraftCopy(n);
+        else toast(tr('保存失败：') + err.message);
         throw err;
       });
   }
@@ -1193,12 +1216,7 @@ export function startWorkspace() {
   function togglePin() {
     var n = state.note;
     if (!n) return;
-    api('/notes/' + n.id, { method: 'PATCH', body: { pinned: !n.pinned } }).then(function (updated) {
-      state.note = updated;
-      renderEditor();
-      toast(updated.pinned ? tr('已置顶') : tr('已取消置顶'));
-      return refreshAll({ keepSelection: true });
-    }).catch(function (err) { toast(err.message); });
+    return setNotePinned(n);
   }
 
   function insertMarkdown(kind) {
@@ -1628,11 +1646,22 @@ export function startWorkspace() {
 
   /* --------------------------------------------------------- note actions */
 
+  function applyMetadata(updated) {
+    var current = state.note;
+    if (!current || current.id !== updated.id || current.version > updated.version) return;
+    if (hasUnsaved() || saveInFlight) {
+      if (current.title === updated.title && current.content === updated.content) state.note = updated;
+      return;
+    }
+    state.note = updated;
+    renderEditor();
+  }
+
   function setNotePinned(n) {
     closeCtxMenu();
     return api('/notes/' + encodeURIComponent(n.id), { method: 'PATCH', body: { pinned: !n.pinned } })
       .then(function (updated) {
-        if (state.note && state.note.id === n.id) { state.note = updated; renderEditor(); }
+        applyMetadata(updated);
         return metaChanged(updated.pinned ? tr('已置顶') : tr('已取消置顶'));
       }).catch(function (err) { toast(err.message); });
   }
@@ -1640,14 +1669,9 @@ export function startWorkspace() {
   function moveNote(id, notebookId, label) {
     closeCtxMenu();
     return api('/notes/' + encodeURIComponent(id), { method: 'PATCH', body: { notebookId: notebookId } })
-      .then(function () {
-        return refreshAll({ keepSelection: true }).then(function () {
-          if (state.note && state.note.id === id) {
-            return api('/notes/' + encodeURIComponent(id)).then(function (n) {
-              state.note = n; renderEditor();
-            });
-          }
-        });
+      .then(function (updated) {
+        applyMetadata(updated);
+        return refreshAll({ keepSelection: true });
       })
       .then(function () { toast(tr('已移动到「') + label + tr('」')); })
       .catch(function (err) { toast(err.message); });
@@ -2326,7 +2350,7 @@ export function startWorkspace() {
     }
     if (data.noteId) changedNoteIds.add(data.noteId);
     if (data.noteId && data.source && data.source !== 'web' && !data.source.startsWith('plugin:')) latestAIChange = data;
-    if (data.type === 'notes.imported') importedNotesChanged = true;
+    if (data.type === 'notes.imported' || data.type === 'notes.batch') importedNotesChanged = true;
     queueChangeRefresh();
   }
 
@@ -2443,8 +2467,10 @@ export function startWorkspace() {
         var note = await pluginRequest(pluginId, '/notes/' + encodeURIComponent(id), 'PATCH', patch);
         if (state.note && state.note.id === id) {
           var unchanged = !previous || ($('docTitle').value === previous.title && $('docBody').value === previous.content);
-          state.note = note;
-          if (unchanged) { try { renderEditor(); } catch (error) { toast(tr('笔记已保存，界面刷新失败，请重新选择笔记')); } }
+          if (unchanged && state.note.version <= note.version) {
+            state.note = note;
+            try { renderEditor(); } catch (error) { toast(tr('笔记已保存，界面刷新失败，请重新选择笔记')); }
+          }
           else { scheduleSave(); toast(tr('插件已更新笔记，保留你正在编辑的内容')); }
         }
         try { await refreshAll({ keepSelection: true }); } catch (error) { toast(tr('笔记已保存，列表刷新失败，请重新选择笔记')); }
