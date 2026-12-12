@@ -667,7 +667,7 @@ func (s *Store) AllLiveNotes() ([]*Note, error) {
 
 // SoftDelete moves a note to the trash.
 func (s *Store) SoftDelete(id string) error {
-	res, err := s.db.Exec(`UPDATE notes SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+	res, err := s.db.Exec(softDeleteSQL,
 		nowString(), nowString(), id)
 	if err != nil {
 		return err
@@ -680,7 +680,7 @@ func (s *Store) SoftDelete(id string) error {
 
 // Restore brings a note back from the trash.
 func (s *Store) Restore(id string) error {
-	res, err := s.db.Exec(`UPDATE notes SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NOT NULL`,
+	res, err := s.db.Exec(restoreSQL,
 		nowString(), id)
 	if err != nil {
 		return err
@@ -770,44 +770,18 @@ func (s *Store) EmptyTrash() (int, error) {
 
 // SetPinned pins or unpins a note.
 func (s *Store) SetPinned(id string, pinned bool) error {
-	_, err := s.db.Exec(`UPDATE notes SET pinned = ?, updated_at = ? WHERE id = ?`, boolInt(pinned), nowString(), id)
+	_, err := s.UpdateNote(id, NotePatch{Pinned: &pinned})
 	return err
 }
 
 // MoveNote assigns a note to a notebook (empty notebook means uncategorized).
 func (s *Store) MoveNote(id, notebook string) error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	// Validate the note before resolving the notebook: resolveNotebook is called
-	// with create=true, so a bad id must not leave an orphan notebook behind.
-	// GetNote (and therefore the UI) can see soft-deleted notes, so match that
-	// visibility here rather than filtering on deleted_at.
-	var exists int
-	if err := tx.QueryRow(`SELECT 1 FROM notes WHERE id = ?`, id).Scan(&exists); err != nil {
-		if err == sql.ErrNoRows {
-			return ErrNotFound
-		}
-		return err
-	}
-
-	nbID, _, err := resolveNotebook(tx, "", notebook, true)
-	if err != nil {
-		return err
-	}
-	res, err := tx.Exec(`UPDATE notes SET notebook_id = ?, updated_at = ? WHERE id = ?`,
-		nullString(&nbID), nowString(), id)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return tx.Commit()
+	_, err := s.UpdateNote(id, NotePatch{Notebook: &notebook})
+	return err
 }
+
+const softDeleteSQL = `UPDATE notes SET deleted_at = ?, updated_at = ?, version = version + 1 WHERE id = ? AND deleted_at IS NULL`
+const restoreSQL = `UPDATE notes SET deleted_at = NULL, updated_at = ?, version = version + 1 WHERE id = ? AND deleted_at IS NOT NULL`
 
 // BatchAction applies an action to many notes at once.
 func (s *Store) BatchAction(ids []string, action, notebookID string) (int, error) {
@@ -824,9 +798,9 @@ func (s *Store) BatchAction(ids []string, action, notebookID string) (int, error
 		switch action {
 		case "delete":
 			now := nowString()
-			result, err = tx.Exec(`UPDATE notes SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`, now, now, id)
+			result, err = tx.Exec(softDeleteSQL, now, now, id)
 		case "restore":
-			result, err = tx.Exec(`UPDATE notes SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NOT NULL`, nowString(), id)
+			result, err = tx.Exec(restoreSQL, nowString(), id)
 		case "purge":
 			result, err = tx.Exec(`DELETE FROM notes WHERE id = ? AND deleted_at IS NOT NULL`, id)
 		case "pin", "unpin":

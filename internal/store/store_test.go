@@ -217,6 +217,31 @@ func TestExternalIdentityAndRestoreConflict(t *testing.T) {
 	}
 }
 
+func TestNoteStateVersion(t *testing.T) {
+	st := newTestStore(t)
+	note, err := st.CreateNote(NoteInput{Content: "versioned"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index, action := range []func() error{
+		func() error { return st.SetPinned(note.ID, true) },
+		func() error { return st.MoveNote(note.ID, "versioned") },
+		func() error { return st.SoftDelete(note.ID) },
+		func() error { return st.Restore(note.ID) },
+		func() error { _, err := st.BatchAction([]string{note.ID}, "delete", ""); return err },
+		func() error { _, err := st.BatchAction([]string{note.ID}, "restore", ""); return err },
+		func() error { return st.SetPinned(note.ID, true) },
+	} {
+		if err := action(); err != nil {
+			t.Fatal(err)
+		}
+		got, err := st.GetNote(note.ID)
+		if err != nil || got.Version != note.Version+min(index+1, 6) {
+			t.Fatalf("step %d: %+v %v", index, got, err)
+		}
+	}
+}
+
 func TestUpsertByExternalID(t *testing.T) {
 	st := newTestStore(t)
 
