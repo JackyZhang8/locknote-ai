@@ -66,8 +66,12 @@ test('editor conflict retains local draft and saves a copy only after confirmati
 test('continuous typing keeps a single fixed autosave deadline', async () => {
   const timers = new Map();
   const {app, element} = appHarness(async () => { throw new Error('offline'); }, {
-    setTimeout(callback, delay) { timers.set(callback, delay); return callback; },
-    clearTimeout(callback) { timers.delete(callback); }
+    setTimeout(callback, delay) {
+      const handle = {callback};
+      timers.set(handle, delay);
+      return handle;
+    },
+    clearTimeout(handle) { timers.delete(handle); }
   });
   app.state.note = {id:'id',version:1,title:'',content:''};
   element('docBody').value = 'editing';
@@ -76,7 +80,7 @@ test('continuous typing keeps a single fixed autosave deadline', async () => {
   for (let index = 0; index < 20; index++) app.scheduleSave();
   assert.equal(timers.get(deadline), 5000);
   assert.equal(timers.size, 2);
-  deadline();
+  deadline.callback();
   assert.equal(timers.size, 0);
   await assert.rejects(app.flushSave(), /offline/);
 });
