@@ -156,6 +156,41 @@ func TestBatchRollsBackOnMissingNote(t *testing.T) {
 	}
 }
 
+func TestConcurrentFirstUpsertAcrossStores(t *testing.T) {
+	first := newTestStore(t)
+	second, err := Open(first.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = second.Close() })
+	start := make(chan struct{})
+	results := make(chan string, 12)
+	for index := range 12 {
+		go func() {
+			<-start
+			st := []*Store{first, second}[index%2]
+			note, _, err := st.UpsertNote(NoteInput{ExternalID: "shared", Title: "shared", Content: "part"})
+			if err != nil {
+				t.Error(err)
+				results <- ""
+				return
+			}
+			results <- note.ID
+		}()
+	}
+	close(start)
+	id := <-results
+	for range 11 {
+		if other := <-results; other != id {
+			t.Errorf("multiple ids %s %s", id, other)
+		}
+	}
+	got, err := first.GetNote(id)
+	if err != nil || strings.Count(got.Content, "part") != 12 {
+		t.Fatal(got, err)
+	}
+}
+
 func TestUpsertByExternalID(t *testing.T) {
 	st := newTestStore(t)
 

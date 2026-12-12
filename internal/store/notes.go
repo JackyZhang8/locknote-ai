@@ -66,6 +66,22 @@ type ListFilter struct {
 
 // CreateNote inserts a note, creating the notebook and tags on demand.
 func (s *Store) CreateNote(in NoteInput) (*Note, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	note, err := createNote(tx, in)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return note, nil
+}
+
+func createNote(tx *sql.Tx, in NoteInput) (*Note, error) {
 	source := in.Source
 	if source == "" {
 		source = "web"
@@ -78,12 +94,6 @@ func (s *Store) CreateNote(in NoteInput) (*Note, error) {
 	if title == "" {
 		title = "未命名笔记"
 	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
 
 	// A note saved into a notebook name that does not exist yet must create it.
 	// Passing create=false here silently dropped such notes into "未分类" and,
@@ -137,9 +147,6 @@ func (s *Store) CreateNote(in NoteInput) (*Note, error) {
 		); err != nil {
 			return nil, err
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
 	}
 	note.Excerpt = textutil.Excerpt(note.Content, 160)
 	return note, nil
@@ -320,20 +327,35 @@ func (s *Store) AppendToNote(id, markdown string) (*Note, error) {
 // with the same ExternalID exists (or same title inside the same notebook), the
 // content is appended (default) or replaced instead of duplicating it.
 func (s *Store) UpsertNote(in NoteInput) (*Note, bool, error) {
-	existing, err := s.findExisting(in)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, false, err
+	}
+	defer tx.Rollback()
+	note, created, err := upsertNote(tx, in)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, false, err
+	}
+	return note, created, nil
+}
+
+func upsertNote(tx *sql.Tx, in NoteInput) (*Note, bool, error) {
+	existing, err := findExisting(tx, in)
 	if err != nil {
 		return nil, false, err
 	}
 	if existing == nil {
-		n, err := s.CreateNote(in)
+		n, err := createNote(tx, in)
 		return n, true, err
 	}
 
 	mode := strings.ToLower(strings.TrimSpace(in.IfExists))
 	switch mode {
 	case "skip":
-		full, err := s.GetNote(existing.ID)
-		return full, false, err
+		return existing, false, nil
 	case "replace":
 		p := NotePatch{Content: &in.Content, Source: in.Source}
 		if strings.TrimSpace(in.Title) != "" {
@@ -349,24 +371,24 @@ func (s *Store) UpsertNote(in NoteInput) (*Note, bool, error) {
 			tags := in.Tags
 			p.Tags = &tags
 		}
-		n, err := s.UpdateNote(existing.ID, p)
+		n, err := updateNote(tx, existing.ID, p)
 		return n, false, err
 	default:
 		patch := NotePatch{appendMarkdown: &in.Content, Source: in.Source}
 		if len(in.Tags) > 0 {
 			patch.Tags = &in.Tags
 		}
-		n, err := s.UpdateNote(existing.ID, patch)
+		n, err := updateNote(tx, existing.ID, patch)
 		return n, false, err
 	}
 }
 
-func (s *Store) findExisting(in NoteInput) (*Note, error) {
+func findExisting(db noteReader, in NoteInput) (*Note, error) {
 	if strings.TrimSpace(in.ExternalID) != "" {
 		var id string
-		err := s.db.QueryRow(`SELECT id FROM notes WHERE external_id = ? AND deleted_at IS NULL LIMIT 1`, in.ExternalID).Scan(&id)
+		err := db.QueryRow(`SELECT id FROM notes WHERE external_id = ? AND deleted_at IS NULL LIMIT 1`, in.ExternalID).Scan(&id)
 		if err == nil {
-			return s.GetNote(id)
+			return readNote(db, id)
 		}
 		if err != sql.ErrNoRows {
 			return nil, err
@@ -384,14 +406,14 @@ func (s *Store) findExisting(in NoteInput) (*Note, error) {
 	      AND CASE WHEN ? <> '' THEN n.notebook_id = ? ELSE lower(COALESCE(nb.name, '')) = lower(?) END
 	      ORDER BY n.updated_at DESC LIMIT 1`
 	var id string
-	err := s.db.QueryRow(q, title, in.NotebookID, in.NotebookID, strings.TrimSpace(in.Notebook)).Scan(&id)
+	err := db.QueryRow(q, title, in.NotebookID, in.NotebookID, strings.TrimSpace(in.Notebook)).Scan(&id)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return s.GetNote(id)
+	return readNote(db, id)
 }
 
 // ---------------------------------------------------------------------------
