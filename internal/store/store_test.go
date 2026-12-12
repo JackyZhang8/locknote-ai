@@ -49,6 +49,31 @@ func TestCreateNoteDerivesTitleAndCountsWords(t *testing.T) {
 	}
 }
 
+func TestConcurrentPatchesPreserveIndependentFields(t *testing.T) {
+	st := newTestStore(t)
+	note, err := st.CreateNote(NoteInput{Content: "original"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	title, content, pinned := "changed", "updated", true
+	results := make(chan error, 3)
+	for _, patch := range []NotePatch{{Title: &title}, {Content: &content}, {Pinned: &pinned}} {
+		go func() {
+			_, err := st.UpdateNote(note.ID, patch)
+			results <- err
+		}()
+	}
+	for range 3 {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	got, err := st.GetNote(note.ID)
+	if err != nil || got.Title != title || got.Content != content || !got.Pinned || got.Version != note.Version+3 {
+		t.Fatalf("note = %+v, err = %v", got, err)
+	}
+}
+
 func TestUpsertByExternalID(t *testing.T) {
 	st := newTestStore(t)
 

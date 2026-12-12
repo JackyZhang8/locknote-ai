@@ -160,7 +160,23 @@ type NotePatch struct {
 
 // UpdateNote applies a patch and stores a revision of the previous content.
 func (s *Store) UpdateNote(id string, p NotePatch) (*Note, error) {
-	cur, err := s.GetNote(id)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	updated, err := updateNote(tx, id, p)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return updated, nil
+}
+
+func updateNote(tx *sql.Tx, id string, p NotePatch) (*Note, error) {
+	cur, err := readNote(tx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -168,16 +184,10 @@ func (s *Store) UpdateNote(id string, p NotePatch) (*Note, error) {
 	if p.ExpectedVersion != nil && (*p.ExpectedVersion != cur.Version || cur.DeletedAt != nil) {
 		return nil, ErrVersionConflict
 	}
-	tx, err := s.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
 	title := cur.Title
 	content := cur.Content
 	pinned := cur.Pinned
-	nbID, nbName := cur.NotebookID, cur.NotebookName
+	nbID := cur.NotebookID
 	source := p.Source
 	if source == "" {
 		source = cur.Source
@@ -197,11 +207,11 @@ func (s *Store) UpdateNote(id string, p NotePatch) (*Note, error) {
 		if p.Notebook != nil {
 			name = *p.Notebook
 		}
-		nb, n, err := resolveNotebook(tx, deref(p.NotebookID), name, true)
+		nb, _, err := resolveNotebook(tx, deref(p.NotebookID), name, true)
 		if err != nil {
 			return nil, err
 		}
-		nbID, nbName = nb, n
+		nbID = nb
 	}
 	if title == "" {
 		title = textutil.Title(content)
@@ -282,26 +292,12 @@ func (s *Store) UpdateNote(id string, p NotePatch) (*Note, error) {
 			return nil, err
 		}
 	}
-	var tags []string
 	if p.Tags != nil {
-		tags, err = syncTags(tx, id, *p.Tags)
-		if err != nil {
+		if _, err := syncTags(tx, id, *p.Tags); err != nil {
 			return nil, err
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-
-	updated, err := s.GetNote(id)
-	if err != nil {
-		return nil, err
-	}
-	updated.NotebookName = nbName
-	if p.Tags == nil {
-		_ = tags
-	}
-	return updated, nil
+	return readNote(tx, id)
 }
 
 // AppendToNote appends Markdown to an existing note, separated by a blank line.
@@ -411,7 +407,16 @@ FROM notes n LEFT JOIN notebooks nb ON nb.id = n.notebook_id`
 
 // GetNote loads one note (including soft-deleted ones) with tags.
 func (s *Store) GetNote(id string) (*Note, error) {
-	row := s.db.QueryRow(noteSelect+` WHERE n.id = ?`, id)
+	return readNote(s.db, id)
+}
+
+type noteReader interface {
+	QueryRow(string, ...any) *sql.Row
+	Query(string, ...any) (*sql.Rows, error)
+}
+
+func readNote(db noteReader, id string) (*Note, error) {
+	row := db.QueryRow(noteSelect+` WHERE n.id = ?`, id)
 	n, err := scanNote(row)
 	if err == sql.ErrNoRows {
 		return nil, ErrNotFound
@@ -419,7 +424,7 @@ func (s *Store) GetNote(id string) (*Note, error) {
 	if err != nil {
 		return nil, err
 	}
-	tags, err := s.noteTags(n.ID)
+	tags, err := noteTags(db, n.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -440,7 +445,7 @@ func (s *Store) FindNoteByTitle(title, notebook string) (*Note, error) {
 	if err != nil {
 		return nil, err
 	}
-	tags, _ := s.noteTags(n.ID)
+	tags, _ := noteTags(s.db, n.ID)
 	n.Tags = tags
 	n.Excerpt = textutil.Excerpt(n.Content, 160)
 	return n, nil
@@ -909,8 +914,8 @@ func scanNote(sc interface{ Scan(...any) error }) (*Note, error) {
 	return &n, nil
 }
 
-func (s *Store) noteTags(noteID string) ([]string, error) {
-	rows, err := s.db.Query(`SELECT t.name FROM note_tags nt JOIN tags t ON t.id = nt.tag_id
+func noteTags(db noteReader, noteID string) ([]string, error) {
+	rows, err := db.Query(`SELECT t.name FROM note_tags nt JOIN tags t ON t.id = nt.tag_id
 		WHERE nt.note_id = ? ORDER BY t.name`, noteID)
 	if err != nil {
 		return nil, err
