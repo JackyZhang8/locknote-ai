@@ -948,6 +948,16 @@ export function startWorkspace() {
     pluginEvent('note:selection', currentPluginNote());
   }
 
+  function renderPreview(content) {
+    const limit = 1 << 20;
+    if (content.length > limit || (content.length > limit / 3 && new TextEncoder().encode(content).length > limit)) {
+      window.LNReactUI.renderRegion($('preview'), '<pre>' + esc(content) + '</pre>');
+      return;
+    }
+    window.LNReactUI.renderRegion($('preview'), md.render(content));
+    window.LNDiagrams.render($('preview'));
+  }
+
   function applyMode() {
     var preview = state.preview;
     $('editMode').classList.toggle('active', !preview);
@@ -956,8 +966,7 @@ export function startWorkspace() {
     $('preview').classList.toggle('hidden', !preview);
     $('formatbar').classList.toggle('previewing', preview);
     if (preview && state.note) {
-      window.LNReactUI.renderRegion($('preview'), md.render(state.note.content || ''));
-      window.LNDiagrams.render($('preview'));
+      renderPreview(state.note.content || '');
     } else {
       // 从预览切回编辑时，输入框刚恢复可见，需要按真实宽度重新计算高度。
       autosize($('docBody'));

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"log"
@@ -290,6 +291,8 @@ func writeStorageError(w http.ResponseWriter, err error, fallback int) {
 	}
 	status := http.StatusInternalServerError
 	switch problem.Code {
+	case "RESOURCE_LIMIT":
+		status = http.StatusRequestEntityTooLarge
 	case "DISK_FULL":
 		status = http.StatusInsufficientStorage
 	case "READ_ONLY":
@@ -305,10 +308,15 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 }
 
 func decodeJSON(r *http.Request, v any) error {
-	defer func() { _, _ = io.Copy(io.Discard, r.Body) }()
-	dec := json.NewDecoder(io.LimitReader(r.Body, 16<<20))
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 16<<20))
 	dec.UseNumber()
-	return dec.Decode(v)
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("请求只能包含一个 JSON 值且不能超过 16 MiB")
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------

@@ -8,6 +8,31 @@ import (
 	"testing"
 )
 
+func TestWriteLimitsRejectWithoutChangingNote(t *testing.T) {
+	st := newTestStore(t)
+	note, err := st.CreateNote(NoteInput{Content: "before"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AppendToNote(note.ID, strings.Repeat("a", MaxNoteBytes)); !errors.Is(err, ErrResourceLimit) {
+		t.Fatal(err)
+	}
+	tags := make([]string, 101)
+	for index := range tags {
+		tags[index] = string(rune(0x4e00 + index))
+	}
+	if _, err := st.UpdateNote(note.ID, NotePatch{Tags: &tags}); !errors.Is(err, ErrResourceLimit) {
+		t.Fatal(err)
+	}
+	if _, err := st.BatchAction(make([]string, 1001), "delete", ""); !errors.Is(err, ErrResourceLimit) {
+		t.Fatal(err)
+	}
+	current, err := st.GetNote(note.ID)
+	if err != nil || current.Content != "before" || current.Version != note.Version {
+		t.Fatal(current, err)
+	}
+}
+
 func newTestStore(t *testing.T) *Store {
 	t.Helper()
 	st, err := Open(filepath.Join(t.TempDir(), "test.db"))

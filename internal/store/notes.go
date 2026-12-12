@@ -81,7 +81,12 @@ func (s *Store) CreateNote(in NoteInput) (*Note, error) {
 	return note, nil
 }
 
+const MaxNoteBytes = 10 << 20
+
 func createNote(tx *sql.Tx, in NoteInput) (*Note, error) {
+	if len(in.Content) > MaxNoteBytes {
+		return nil, fmt.Errorf("%w：笔记正文最多 10 MiB", ErrResourceLimit)
+	}
 	source := in.Source
 	if source == "" {
 		source = "web"
@@ -216,6 +221,9 @@ func updateNote(tx *sql.Tx, id string, p NotePatch) (*Note, error) {
 			merged := append(cur.Tags, *p.Tags...)
 			p.Tags = &merged
 		}
+	}
+	if len(content) > MaxNoteBytes && content != cur.Content {
+		return nil, fmt.Errorf("%w：笔记正文最多 10 MiB", ErrResourceLimit)
 	}
 	if p.Pinned != nil {
 		pinned = *p.Pinned
@@ -786,6 +794,9 @@ const restoreSQL = `UPDATE notes SET deleted_at = NULL, updated_at = ?, version 
 
 // BatchAction applies an action to many notes at once.
 func (s *Store) BatchAction(ids []string, action, notebookID string) (int, error) {
+	if len(ids) > 1000 {
+		return 0, fmt.Errorf("%w：一次最多操作 1000 篇笔记", ErrResourceLimit)
+	}
 	if len(ids) == 0 {
 		return 0, nil
 	}
@@ -965,6 +976,9 @@ func (s *Store) tagsForNotes(ids []string) (map[string][]string, error) {
 
 func syncTags(tx *sql.Tx, noteID string, names []string) ([]string, error) {
 	names = sortedUnique(names)
+	if len(names) > 100 {
+		return nil, fmt.Errorf("%w：每篇最多 100 个标签", ErrResourceLimit)
+	}
 	if _, err := tx.Exec(`DELETE FROM note_tags WHERE note_id = ?`, noteID); err != nil {
 		return nil, err
 	}

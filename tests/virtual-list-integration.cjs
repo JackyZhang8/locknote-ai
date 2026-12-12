@@ -25,11 +25,16 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}, storage) {
     refreshAll = function () { return Promise.resolve(); };
     queueChangeRefresh = function () {};
     window.testApp = {state, selectNote, newNote, flushSave, savedThen, handleChange, refreshChanges, scheduleSave, persistDraft, clearSavedDraft, recoveryDrafts,
-      recoverDraft, render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
+      recoverDraft, renderPreview, render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
   source = source.replace('export function startWorkspace()', 'function startWorkspace()') + '; startWorkspace();';
-  vm.runInNewContext(source,{window, fetch, document:{getElementById:element,activeElement:null},...timers,console});
+  vm.runInNewContext(source,{window, fetch, TextEncoder, document:{getElementById:element,activeElement:null},...timers,console});
   return {app:window.testApp,rows:element('rows'),element};
 }
+test('large preview bypasses Markdown and escapes HTML', () => {
+  const {app, element} = appHarness();
+  app.renderPreview('<script>' + '字'.repeat(360000));
+  assert.ok(element('preview').innerHTML.startsWith('<pre>&lt;script&gt;'));
+});
 test('autosave backs off five times and pauses on permanent errors', async () => {
   const pending = new Map();
   let status = 503;

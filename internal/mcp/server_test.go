@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"path/filepath"
@@ -9,6 +10,20 @@ import (
 
 	"locknote-mcp/internal/store"
 )
+
+func TestOversizedLineDoesNotConsumeNextRequest(t *testing.T) {
+	reader := bufio.NewReader(strings.NewReader(strings.Repeat("x", maxRequestBytes+1) + "\n{}\n"))
+	if _, err := readLine(reader); err != errRequestTooLarge {
+		t.Fatal(err)
+	}
+	if line, err := readLine(reader); line != "{}" || err != nil {
+		t.Fatal(line, err)
+	}
+	server, _ := newTestServer(t)
+	if !callToolResult(t, server, &SessionInfo{}, "save_notes", map[string]any{"notes": make([]any, 101)}).IsError {
+		t.Fatal("oversized batch accepted")
+	}
+}
 
 func newTestServer(t *testing.T) (*Server, *store.Store) {
 	t.Helper()

@@ -161,6 +161,7 @@ type importFile struct {
 }
 
 func (s *Server) handleImportMarkdown(w http.ResponseWriter, r *http.Request) {
+	const maxMarkdownFile = store.MaxNoteBytes + (1 << 20)
 	var payload struct {
 		Files []importFile `json:"files"`
 	}
@@ -206,8 +207,12 @@ func (s *Server) handleImportMarkdown(w http.ResponseWriter, r *http.Request) {
 							writeError(w, 400, "无法读取 ZIP")
 							return
 						}
-						content, err := io.ReadAll(io.LimitReader(stream, (64<<20)-total+1))
+						content, err := io.ReadAll(io.LimitReader(stream, min(maxMarkdownFile, (64<<20)-total)+1))
 						stream.Close()
+						if len(content) > maxMarkdownFile {
+							writeError(w, 413, "单个 Markdown 文件超过 11 MiB")
+							return
+						}
 						total += int64(len(content))
 						if err != nil || total > 64<<20 {
 							writeError(w, 400, "解压后内容超过 64 MB")
@@ -249,20 +254,16 @@ func (s *Server) handleImportMarkdown(w http.ResponseWriter, r *http.Request) {
 	created, skipped, updated := 0, 0, 0
 	errs := []string{}
 	for _, f := range payload.Files {
+		if len(f.Content) > maxMarkdownFile {
+			errs = append(errs, fmt.Sprintf("%s: 单个文件超过 11 MiB", f.Name))
+			continue
+		}
 		content := strings.ReplaceAll(f.Content, "\r\n", "\n")
 		if strings.TrimSpace(content) == "" {
 			skipped++
 			continue
 		}
 		title, notebook, tags, body := parseMarkdownImport(f.Name, content)
-		// CreateNote only resolves existing notebooks, so make sure a notebook
-		// named in the metadata footer exists before the note is inserted.
-		if notebook != "" {
-			if _, _, err := s.store.CreateNotebook(notebook, "", "", ""); err != nil {
-				errs = append(errs, fmt.Sprintf("%s: %v", f.Name, err))
-				continue
-			}
-		}
 		_, isNew, isSkipped, err := s.store.ImportNote(store.NoteInput{
 			Title: title, Content: body, Notebook: notebook, Tags: tags,
 		}, r.URL.Query().Get("duplicates"))

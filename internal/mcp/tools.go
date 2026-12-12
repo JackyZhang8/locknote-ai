@@ -312,6 +312,9 @@ func (s *Server) handleSaveNote(tc *Context, args map[string]any) ToolResult {
 
 func (s *Server) handleSaveNotes(tc *Context, args map[string]any) ToolResult {
 	raw, ok := args["notes"].([]any)
+	if len(raw) > 100 {
+		return errorResult("一次最多保存 100 篇笔记。")
+	}
 	if !ok || len(raw) == 0 {
 		return errorResult("notes 不能为空：请传入 [{title, content}, ...] 数组。")
 	}
@@ -320,6 +323,8 @@ func (s *Server) handleSaveNotes(tc *Context, args map[string]any) ToolResult {
 	ifExists := defaultIfExists(argString(args, "if_exists"))
 
 	saved := make([]*store.Note, 0, len(raw))
+	remaining := maxRequestBytes
+	compact := argString(args, "request_id") != ""
 	failed, createdCount, updatedCount, skippedCount := 0, 0, 0, 0
 	var lines []string
 	for i, item := range raw {
@@ -356,6 +361,11 @@ func (s *Server) handleSaveNotes(tc *Context, args map[string]any) ToolResult {
 			lines = append(lines, fmt.Sprintf("%d. 失败：%v", i+1, err))
 			continue
 		}
+		remaining -= len(n.Content)
+		if compact || remaining < 0 {
+			compact = true
+			n.Content = ""
+		}
 		saved = append(saved, n)
 		// Same distinction as save_note: skip means "nothing was written", so
 		// it must not be labelled or logged as an update.
@@ -390,7 +400,7 @@ func (s *Server) handleSaveNotes(tc *Context, args map[string]any) ToolResult {
 		"created":  createdCount,
 		"updated":  updatedCount,
 		"skipped":  skippedCount,
-		"notes":    saved,
+		"notes":    batchNoteResults(saved, compact),
 		"notebook": defaultNotebook,
 	})
 }
@@ -790,6 +800,13 @@ func formatNoteList(notes []*store.Note, total, offset int) string {
 			orDash(n.Excerpt)))
 	}
 	return b.String()
+}
+
+func batchNoteResults(notes []*store.Note, compact bool) any {
+	if compact {
+		return summarizeForJSON(notes)
+	}
+	return notes
 }
 
 func summarizeForJSON(notes []*store.Note) []map[string]any {

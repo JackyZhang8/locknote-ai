@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -29,6 +30,15 @@ func (s *Server) ServeStdio(ctx context.Context) error {
 		}
 
 		line, err := readLine(in)
+		if err == errRequestTooLarge {
+			if err := enc.Encode(rpcErrorPayload(CodeParseError, "%v", err)); err != nil {
+				return err
+			}
+			if err := out.Flush(); err != nil {
+				return err
+			}
+			continue
+		}
 		if err != nil {
 			if err == io.EOF {
 				return nil
@@ -60,17 +70,30 @@ func (s *Server) ServeStdio(ctx context.Context) error {
 	}
 }
 
-// readLine reads one line of arbitrary length (up to the reader's capacity
-// growth) without the 64KB limit of bufio.Scanner.
+const maxRequestBytes = 16 << 20
+
+var errRequestTooLarge = errors.New("请求超过 16 MiB")
+
 func readLine(r *bufio.Reader) (string, error) {
 	var b strings.Builder
+	oversized := false
 	for {
 		chunk, isPrefix, err := r.ReadLine()
+		if oversized && err == io.EOF {
+			return "", errRequestTooLarge
+		}
 		if err != nil {
 			if b.Len() > 0 && err == io.EOF {
 				return b.String(), nil
 			}
 			return "", err
+		}
+		if oversized || b.Len()+len(chunk) > maxRequestBytes {
+			oversized = true
+			if !isPrefix {
+				return "", errRequestTooLarge
+			}
+			continue
 		}
 		b.Write(chunk)
 		if !isPrefix {

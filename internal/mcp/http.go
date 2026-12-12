@@ -109,7 +109,11 @@ func (s *Server) HTTPHandler(authorize func(*http.Request) bool) http.Handler {
 			return
 		}
 
-		body, err := io.ReadAll(io.LimitReader(r.Body, 8<<20))
+		body, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBytes+1))
+		if len(body) > maxRequestBytes {
+			writeJSON(w, http.StatusRequestEntityTooLarge, rpcErrorPayload(CodeParseError, "%v", errRequestTooLarge))
+			return
+		}
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, rpcErrorPayload(CodeParseError, "read body: %v", err))
 			return
