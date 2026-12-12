@@ -340,9 +340,10 @@ func (s *Store) UpsertNote(in NoteInput) (*Note, bool, error) {
 			t := strings.TrimSpace(in.Title)
 			p.Title = &t
 		}
-		if in.Notebook != "" || in.NotebookID != "" {
-			nb := in.Notebook
-			p.Notebook = &nb
+		if in.NotebookID != "" {
+			p.NotebookID = &in.NotebookID
+		} else if in.Notebook != "" {
+			p.Notebook = &in.Notebook
 		}
 		if len(in.Tags) > 0 {
 			tags := in.Tags
@@ -380,10 +381,10 @@ func (s *Store) findExisting(in NoteInput) (*Note, error) {
 	}
 	q := `SELECT n.id FROM notes n LEFT JOIN notebooks nb ON nb.id = n.notebook_id
 	      WHERE n.deleted_at IS NULL AND lower(n.title) = lower(?)
-	      AND (? = '' OR COALESCE(nb.name, '') = ?)
+	      AND CASE WHEN ? <> '' THEN n.notebook_id = ? ELSE lower(COALESCE(nb.name, '')) = lower(?) END
 	      ORDER BY n.updated_at DESC LIMIT 1`
 	var id string
-	err := s.db.QueryRow(q, title, strings.TrimSpace(in.Notebook), strings.TrimSpace(in.Notebook)).Scan(&id)
+	err := s.db.QueryRow(q, title, in.NotebookID, in.NotebookID, strings.TrimSpace(in.Notebook)).Scan(&id)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

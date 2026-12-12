@@ -104,6 +104,22 @@ func TestConcurrentAppendPreservesContentAndTags(t *testing.T) {
 	}
 }
 
+func TestUpsertScopesTitleToNotebook(t *testing.T) {
+	st := newTestStore(t)
+	work, err := st.CreateNote(NoteInput{Title: "meeting", Notebook: "work", Content: "private"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unfiled, created, err := st.UpsertNote(NoteInput{Title: work.Title, Content: "new", IfExists: "replace"})
+	if err != nil || !created || unfiled.NotebookID != "" {
+		t.Fatalf("unfiled = %+v, err = %v", unfiled, err)
+	}
+	got, created, err := st.UpsertNote(NoteInput{Title: work.Title, NotebookID: work.NotebookID, Content: "more"})
+	if err != nil || created || got.ID != work.ID || got.Content != "private\n\nmore" {
+		t.Fatalf("work = %+v, err = %v", got, err)
+	}
+}
+
 func TestUpsertByExternalID(t *testing.T) {
 	st := newTestStore(t)
 
