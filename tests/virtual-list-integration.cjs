@@ -25,7 +25,7 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}, storage) {
     refreshAll = function () { return Promise.resolve(); };
     queueChangeRefresh = function () {};
     window.testApp = {state, selectNote, newNote, flushSave, savedThen, handleChange, refreshChanges, scheduleSave, persistDraft, clearSavedDraft, recoveryDrafts,
-      render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
+      recoverDraft, render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
   source = source.replace('export function startWorkspace()', 'function startWorkspace()') + '; startWorkspace();';
   vm.runInNewContext(source,{window, fetch, document:{getElementById:element,activeElement:null},...timers,console});
   return {app:window.testApp,rows:element('rows'),element};
@@ -53,6 +53,31 @@ test('draft recovery isolates libraries and sessions and a late save preserves n
   next.clearSavedDraft(note, '', 'latest');
   assert.equal(storage.length, 1);
   app.clearSavedDraft(note, '', 'latest');
+  assert.equal(storage.length, 0);
+});
+test('recovery checks the original version and never discards a changed draft', async () => {
+  const storage = draftStorage();
+  const prior = appHarness(null, undefined, storage);
+  prior.app.state.system = {dbPath:'library'};
+  prior.app.state.note = {id:'original',title:'',content:'',version:4};
+  prior.element('docBody').value = 'recover me';
+  prior.app.persistDraft();
+  const requests = [];
+  const {app} = appHarness(async (url, init) => {
+    requests.push(JSON.parse(init.body));
+    if (init.method === 'PATCH') return {ok:false,status:409,json:async () => ({error:'changed'})};
+    return {ok:true,json:async () => ({id:'copy'})};
+  }, undefined, storage);
+  app.state.system = prior.app.state.system;
+  const draft = app.recoveryDrafts()[0];
+  await assert.rejects(app.recoverDraft(draft,'restore'), /changed/);
+  assert.equal(requests[0].expectedVersion, 4);
+  assert.equal(storage.length, 1);
+  prior.element('docBody').value = 'new text';
+  prior.app.persistDraft();
+  await assert.rejects(app.recoverDraft(draft,'discard'));
+  await app.recoverDraft(app.recoveryDrafts()[0],'copy');
+  assert.equal(requests[1].content, 'new text');
   assert.equal(storage.length, 0);
 });
 test('save failure blocks closing and subsequent action errors are visible', async () => {

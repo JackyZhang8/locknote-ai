@@ -1133,6 +1133,110 @@ export function startWorkspace() {
     } catch (err) { warnDraftStorage(); }
     return drafts.sort(function (left, right) { return right.updatedAt - left.updatedAt; });
   }
+  async function recoverDraft(draft, action) {
+    var storage = window.localStorage;
+    if (storage.getItem(draft.key) !== draft.raw) throw new Error(tr('草稿已变化，请重新打开恢复窗口。'));
+    var saved;
+    if (action === 'restore') {
+      if (draft.plugin || saveInFlight || hasUnsaved()) throw new Error(tr('请先另存为副本'));
+      saved = await api('/notes/' + encodeURIComponent(draft.noteId) + '?checkpoint=true', {
+        method: 'PATCH', body: { expectedVersion: draft.baseVersion, title: draft.title, content: draft.content }
+      });
+    } else if (action === 'copy') {
+      saved = await api('/notes', { method: 'POST', body: {
+        title: (draft.title || tr('未命名笔记')) + tr('（副本）'), content: draft.content
+      } });
+    } else if (action !== 'discard') return;
+    if (storage.getItem(draft.key) === draft.raw) storage.removeItem(draft.key);
+    return saved;
+  }
+
+  function showRecovery(automatic) {
+    var drafts = recoveryDrafts();
+    if (!drafts.length) {
+      if (!automatic) toast(tr('没有待恢复的草稿'));
+      return;
+    }
+    var dialog = document.createElement('dialog');
+    dialog.className = 'draft-recovery';
+    dialog.setAttribute('aria-label', tr('恢复草稿'));
+    function add(tag, text) {
+      var node = document.createElement(tag);
+      node.textContent = tr(text);
+      dialog.appendChild(node);
+      return node;
+    }
+    add('h2', '恢复草稿');
+    var picker = add('select', '');
+    picker.setAttribute('aria-label', tr('恢复草稿'));
+    drafts.forEach(function (draft, index) {
+      picker.add(new Option((draft.title || tr('未命名笔记')) + ' · ' + new Date(draft.updatedAt).toLocaleString(), String(index)));
+    });
+    var hint = add('p', '');
+    hint.setAttribute('role', 'status');
+    var panes = add('div', '');
+    function pane(label) {
+      var field = document.createElement('label');
+      field.textContent = tr(label);
+      var area = document.createElement('textarea');
+      area.readOnly = true;
+      field.appendChild(area);
+      panes.appendChild(field);
+      return area;
+    }
+    var original = pane('当前版本'), local = pane('本地草稿');
+    var cancel = add('button', '稍后处理'), discard = add('button', '放弃草稿');
+    var copy = add('button', '另存为副本'), restore = add('button', '恢复原笔记');
+    restore.className = 'primary';
+    var busy = false, request = 0;
+    function preview() {
+      var token = ++request, draft = drafts[picker.selectedIndex];
+      restore.disabled = true;
+      original.value = '';
+      local.value = draft.title + '\n\n' + draft.content;
+      hint.textContent = tr('正在读取原笔记…');
+      api('/notes/' + encodeURIComponent(draft.noteId)).then(function (note) {
+        if (token !== request || busy) return;
+        original.value = note.title + '\n\n' + note.content;
+        restore.disabled = !!draft.plugin || !!note.deletedAt || note.version !== draft.baseVersion;
+        hint.textContent = tr(restore.disabled ? '原文已变化或不可写，请另存为副本。' : '请对比内容，确认后再恢复。');
+      }).catch(function () {
+        if (token === request && !busy) hint.textContent = tr('无法读取原笔记，可另存为副本。');
+      });
+    }
+    async function apply(action) {
+      if (busy) return;
+      var draft = drafts[picker.selectedIndex];
+      if (action === 'discard' && !window.confirm(tr('确定放弃这份草稿？'))) return;
+      busy = true;
+      picker.disabled = cancel.disabled = discard.disabled = copy.disabled = restore.disabled = true;
+      try {
+        var saved = await recoverDraft(draft, action);
+        dialog.close();
+        if (saved) {
+          toast(tr('草稿已保存'));
+          handleChange({type:'note.updated',noteId:saved.id,source:'web'});
+        }
+        showRecovery(true);
+      } catch (err) {
+        busy = false;
+        picker.disabled = cancel.disabled = discard.disabled = copy.disabled = false;
+        hint.textContent = err.message;
+      }
+    }
+    picker.onchange = preview;
+    cancel.onclick = function () { dialog.close(); };
+    discard.onclick = function () { apply('discard'); };
+    copy.onclick = function () { apply('copy'); };
+    restore.onclick = function () { apply('restore'); };
+    dialog.oncancel = function (event) { if (busy) event.preventDefault(); };
+    dialog.onclose = function () { dialog.remove(); };
+    dialog.onkeydown = function (event) { event.stopPropagation(); };
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    preview();
+  }
+
   function scheduleSave() {
     if (!state.note || state.note.deletedAt) return;
     persistDraft();
@@ -2208,6 +2312,12 @@ export function startWorkspace() {
     $('copyDbPath').addEventListener('click', function () {
       copyText((state.system || {}).dbPath || '');
     });
+    var recover = document.createElement('button');
+    recover.className = 'ghost-btn';
+    recover.dataset.i18n = '恢复草稿';
+    recover.textContent = tr('恢复草稿');
+    recover.onclick = function () { showRecovery(false); };
+    $('exportMarkdown').after(recover);
     $('exportMarkdown').addEventListener('click', exportBackup);
     $('importPick').addEventListener('click', function () { $('importFiles').click(); });
     $('importFiles').addEventListener('change', function (event) {
@@ -2663,6 +2773,7 @@ export function startWorkspace() {
     }).then(function () {
       connectEvents();
       finishBoot();
+      showRecovery(true);
       requestAnimationFrame(function () { window.LNStartup && window.LNStartup.mark('frontend.first.interactive'); });
       setTimeout(function () { loadStats(); }, 0);
       pluginEvent('workspace:ready', {});

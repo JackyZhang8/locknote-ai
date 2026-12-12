@@ -9,6 +9,20 @@
   'use strict';
 
   var DICT = {
+    '恢复草稿': 'Recover drafts',
+    '草稿已变化，请重新打开恢复窗口。': 'Draft changed. Reopen recovery to review it.',
+    '请先另存为副本': 'Save a copy first',
+    '没有待恢复的草稿': 'No drafts to recover',
+    '本地草稿': 'Local draft',
+    '稍后处理': 'Later',
+    '放弃草稿': 'Discard draft',
+    '恢复原笔记': 'Restore original note',
+    '正在读取原笔记…': 'Reading original note…',
+    '原文已变化或不可写，请另存为副本。': 'The original changed or cannot be edited. Save a copy instead.',
+    '请对比内容，确认后再恢复。': 'Compare the two versions before restoring.',
+    '无法读取原笔记，可另存为副本。': 'Original unavailable. You can save a copy.',
+    '确定放弃这份草稿？': 'Discard this draft?',
+    '草稿已保存': 'Draft saved',
     '插件': 'Plugins',
     '恢复前对比': 'Compare before restoring',
     '历史标题：': 'Historical title: ',

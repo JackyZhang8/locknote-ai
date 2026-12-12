@@ -2,6 +2,22 @@
    Visual language carried over from prototypes/notes-workspace.html:
    paper green, hairline borders, quiet typography, four fixed columns. */
 
+.draft-recovery {
+  margin: auto; width: min(840px, 92vw); max-height: 90vh; overflow: auto;
+  padding: 24px; color: var(--ink); background: var(--paper);
+  border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow);
+}
+.draft-recovery::backdrop { background: rgb(0 0 0 / 35%); }
+.draft-recovery > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px,100%),1fr)); gap: 12px; }
+.draft-recovery textarea, .draft-recovery select {
+  display: block; width: 100%; margin: 10px 0; padding: 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: inherit;
+}
+.draft-recovery textarea { height: 36vh; resize: vertical; font: inherit; }
+.draft-recovery p { color: var(--muted); margin: 12px 0; }
+.draft-recovery button { padding: 8px 12px; margin-right: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.draft-recovery button:disabled { opacity: .45; }
+
 :root {
   --rail-width: 76px;
   --palette-hue: 145;
