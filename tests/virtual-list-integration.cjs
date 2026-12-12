@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const performanceTools = require('./runtime-helper.cjs');
 
-function appHarness(fetch, timers = {setTimeout, clearTimeout}) {
+function appHarness(fetch, timers = {setTimeout, clearTimeout}, storage) {
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) elements.set(id, {
@@ -16,6 +16,7 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}) {
   }
   const window = {LNListPerformance:performanceTools,LNI18N:{tr:s=>s},LNReactUI:{renderRegion(el,html){el.innerHTML=html;}}};
   let source = fs.readFileSync('frontend/src/controller.js','utf8');
+  window.localStorage = storage;
   source=source.replace('  init();', `
     renderEditor = renderLibrary = closeTagPicker = closeSettings = function () {};
     toast = function (message) { window.testApp.message = message; };
@@ -23,12 +24,37 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}) {
     closeForm = function () {};
     refreshAll = function () { return Promise.resolve(); };
     queueChangeRefresh = function () {};
-    window.testApp = {state, selectNote, newNote, flushSave, savedThen, handleChange, refreshChanges, scheduleSave,
+    window.testApp = {state, selectNote, newNote, flushSave, savedThen, handleChange, refreshChanges, scheduleSave, persistDraft, clearSavedDraft, recoveryDrafts,
       render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
   source = source.replace('export function startWorkspace()', 'function startWorkspace()') + '; startWorkspace();';
   vm.runInNewContext(source,{window, fetch, document:{getElementById:element,activeElement:null},...timers,console});
   return {app:window.testApp,rows:element('rows'),element};
 }
+function draftStorage() {
+  const data = new Map();
+  return {get length() { return data.size; }, key:index => [...data.keys()][index],
+    getItem:key => data.get(key), setItem:(key,value) => data.set(key,value), removeItem:key => data.delete(key)};
+}
+test('draft recovery isolates libraries and sessions and a late save preserves newer edits', () => {
+  const storage = draftStorage();
+  const {app, element} = appHarness(null, undefined, storage);
+  app.state.system = {dbPath:'first'};
+  const note = app.state.note = {id:'note',title:'',content:'',version:2};
+  element('docBody').value = 'first edit';
+  app.persistDraft();
+  element('docBody').value = 'latest';
+  app.persistDraft();
+  app.clearSavedDraft(note, '', 'first edit');
+  const next = appHarness(null, undefined, storage).app;
+  next.state.system = {dbPath:'other'};
+  assert.equal(next.recoveryDrafts().length, 0);
+  next.state.system = app.state.system;
+  assert.equal(next.recoveryDrafts()[0].content, 'latest');
+  next.clearSavedDraft(note, '', 'latest');
+  assert.equal(storage.length, 1);
+  app.clearSavedDraft(note, '', 'latest');
+  assert.equal(storage.length, 0);
+});
 test('save failure blocks closing and subsequent action errors are visible', async () => {
   const {app, element} = appHarness(async () => { throw new Error('offline'); });
   app.state.note = {id:'original', title:'', content:'original', version:7};

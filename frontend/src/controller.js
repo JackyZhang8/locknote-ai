@@ -1083,8 +1083,59 @@ export function startWorkspace() {
     return state.note.title !== $('docTitle').value || state.note.content !== $('docBody').value;
   }
 
+  var draftSession = window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : Date.now() + '-' + Math.random();
+  var draftWarning = false;
+  function draftPrefix() {
+    return state.system && state.system.dbPath ? 'locknote.draft.v1:' + encodeURIComponent(state.system.dbPath) + ':' : '';
+  }
+  function draftKey(note) { return draftPrefix() + draftSession + ':' + note.id; }
+  function warnDraftStorage() {
+    if (!draftWarning) toast(tr('无法写入或读取本地恢复草稿，请及时保存或导出正文。'));
+    draftWarning = true;
+  }
+  function persistDraft() {
+    var note = state.note;
+    if (!note || note.deletedAt || !draftPrefix()) return;
+    try {
+      var key = draftKey(note);
+      if (!hasUnsaved() && !saveInFlight && !historyWriteInFlight) {
+        window.localStorage.removeItem(key);
+        return;
+      }
+      window.localStorage.setItem(key, JSON.stringify({
+        noteId: note.id, baseVersion: note.version, title: $('docTitle').value,
+        content: $('docBody').value, updatedAt: Date.now(), plugin: !!pendingPluginSource
+      }));
+    } catch (err) { warnDraftStorage(); }
+  }
+  function clearSavedDraft(note, title, content) {
+    if (!draftPrefix()) return;
+    try {
+      var key = draftKey(note);
+      var draft = JSON.parse(window.localStorage.getItem(key) || 'null');
+      if (draft && draft.title === title && draft.content === content) window.localStorage.removeItem(key);
+    } catch (err) { warnDraftStorage(); }
+  }
+  function recoveryDrafts() {
+    var prefix = draftPrefix(), drafts = [];
+    if (!prefix) return drafts;
+    try {
+      var storage = window.localStorage;
+      for (var index = 0; index < storage.length; index++) {
+        var key = storage.key(index);
+        if (!key || !key.startsWith(prefix) || key.startsWith(prefix + draftSession + ':')) continue;
+        var raw = storage.getItem(key), draft;
+        try { draft = JSON.parse(raw); } catch (err) { continue; }
+        if (!draft || typeof draft.noteId !== 'string' || typeof draft.title !== 'string' ||
+            typeof draft.content !== 'string' || !Number.isInteger(draft.baseVersion) || draft.baseVersion < 1) continue;
+        drafts.push(Object.assign({}, draft, { key: key, raw: raw }));
+      }
+    } catch (err) { warnDraftStorage(); }
+    return drafts.sort(function (left, right) { return right.updatedAt - left.updatedAt; });
+  }
   function scheduleSave() {
     if (!state.note || state.note.deletedAt) return;
+    persistDraft();
     $('saveState').textContent = tr('未保存…');
     clearTimeout(state.saveTimer);
     state.saveTimer = setTimeout(runAutosave, 650);
@@ -1133,6 +1184,7 @@ export function startWorkspace() {
         return api('/notes', { method: 'POST', body: {
           title: (title || tr('未命名笔记')) + tr('（副本）'), content: content, tags: note.tags
         } }).then(function (copy) {
+          clearSavedDraft(note, title, content);
           closeForm();
           if (state.note === note && $('docTitle').value === title && $('docBody').value === content) {
             state.selectedId = copy.id;
@@ -1150,7 +1202,8 @@ export function startWorkspace() {
     if (!n || n.deletedAt) return Promise.resolve();
     var title = $('docTitle').value;
     var content = $('docBody').value;
-    if (title === n.title && content === n.content) { pendingPluginSource = null; return Promise.resolve(); }
+    if (title === n.title && content === n.content) { clearSavedDraft(n, title, content); pendingPluginSource = null; return Promise.resolve(); }
+    persistDraft();
 
     state.lastLocalEdit = Date.now();
     $('saveState').textContent = tr('保存中…');
@@ -1163,6 +1216,7 @@ export function startWorkspace() {
       : api('/notes/' + n.id, { method: 'PATCH', body: { title: title, content: content, expectedVersion: n.version } });
     return operation
       .then(function (updated) {
+        clearSavedDraft(n, title, content);
         if (pendingPluginSource === pluginEdit) pendingPluginSource = null;
         if (!state.note || state.note.id !== n.id) return;
         state.note = updated;
@@ -1175,6 +1229,7 @@ export function startWorkspace() {
         n.notebook = updated.notebook;
         $('crumbTitle').textContent = updated.title;
         if ($('docTitle').value === title) $('docTitle').value = updated.title;
+        if (hasUnsaved()) persistDraft();
         $('saveState').textContent = tr('已保存 · ') + dateLabel(updated.updatedAt);
         updateWordCount();
         pluginEvent('note:change', { note: updated, source: updated.source, pluginId: pluginSource || undefined });

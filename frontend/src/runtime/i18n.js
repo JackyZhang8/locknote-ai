@@ -199,6 +199,7 @@
     "未保存…": "Unsaved…",
     "保存中…": "Saving…",
     "保存失败": "Save failed",
+    "无法写入或读取本地恢复草稿，请及时保存或导出正文。": "Local recovery storage is unavailable. Save or export your text now.",
     "保存冲突": "Save conflict",
     "另存为副本": "Save a copy",
     "原笔记已变化。另存副本可保留双方内容，取消则继续编辑本地草稿。": "The original note changed. Save a copy to keep both versions, or cancel to keep editing your local draft.",
