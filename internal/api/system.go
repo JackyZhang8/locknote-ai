@@ -92,7 +92,10 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-heartbeat.C:
-			fmt.Fprint(w, ": ping\n\n")
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(45 * time.Second))
+			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
+				return
+			}
 			flusher.Flush()
 		case ev, ok := <-ch:
 			if !ok {
@@ -102,7 +105,10 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				continue
 			}
-			fmt.Fprintf(w, "event: change\ndata: %s\n\n", raw)
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(45 * time.Second))
+			if _, err := fmt.Fprintf(w, "event: change\ndata: %s\n\n", raw); err != nil {
+				return
+			}
 			flusher.Flush()
 		}
 	}

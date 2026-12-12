@@ -16,7 +16,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
-	"time"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -147,7 +146,9 @@ func runGUI(args []string) {
 	})
 
 	var closeState desktopCloseState
-	handler := apiServer.Handler()
+	srv := newService(apiServer.Handler())
+	defer srv.shutdown()
+	handler := srv.Handler
 
 	// All writes share the same SSE and desktop notification path.
 	mcpServer.OnChange = apiServer.Broadcast
@@ -157,8 +158,11 @@ func runGUI(args []string) {
 	// 这个 HTTP 端口是留给浏览器和 MCP 客户端的。
 	httpDone := startup.Stage("startup.http")
 	if ln, err := net.Listen("tcp", *addr); err == nil {
-		srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
-		go func() { _ = srv.Serve(ln) }()
+		go func() {
+			if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
+				log.Printf("HTTP 服务停止：%v", err)
+			}
+		}()
 		printBanner(*addr, baseURL, tokenFile, defaultToken, st.Path(), api.LocalOnly(*addr))
 	} else {
 		fmt.Fprintf(os.Stderr, "\n  MCP 端点没有启动：%v\n  桌面窗口照常可用，但 AI 客户端暂时连不上。\n\n", err)

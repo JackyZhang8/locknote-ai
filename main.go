@@ -196,11 +196,8 @@ func runServe(args []string) {
 
 	printBanner(*addr, baseURL, tokenFile, defaultToken, st.Path(), api.LocalOnly(*addr))
 
-	srv := &http.Server{
-		Addr:              *addr,
-		Handler:           apiServer.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	srv := newService(apiServer.Handler())
+	defer srv.shutdown()
 
 	go func() {
 		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
@@ -217,12 +214,10 @@ func runServe(args []string) {
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(stop)
 	<-stop
 
 	log.Println("正在关闭…")
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = srv.Shutdown(ctx)
 }
 
 func printBanner(addr, baseURL, tokenFile, token, dbPath string, local bool) {
