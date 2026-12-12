@@ -593,8 +593,8 @@ export function startWorkspace() {
       return res;
     }).catch(function (err) {
       state.loading = false;
-      toast(err.message);
-      if (opts.boot) throw err;
+      if (!opts.retryChanges) toast(err.message);
+      if (opts.boot || opts.retryChanges) throw err;
     });
   }
 
@@ -2325,10 +2325,20 @@ export function startWorkspace() {
   var importedNotesChanged = false;
   var latestAIChange = null;
   var pendingPluginChanges = new Map();
-  var queueChangeRefresh = window.LNListPerformance.createQueue(function () {
+  var refreshRetry = null;
+  var retryDelay = 1000;
+  var queueChangeRefresh = window.LNListPerformance.createQueue(refreshChanges);
+  function retryChangesLater() {
+    if (refreshRetry !== null) return;
+    refreshRetry = setTimeout(function () {
+      refreshRetry = null;
+      queueChangeRefresh();
+    }, retryDelay);
+  }
+  function refreshChanges() {
     // Preserve notifications while typing; retry after the save has settled.
     if (state.saveTimer || saveInFlight || hasUnsaved()) {
-      queueChangeRefresh();
+      retryChangesLater();
       return Promise.resolve();
     }
     var ids = changedNoteIds;
@@ -2336,10 +2346,9 @@ export function startWorkspace() {
     var aiChange = latestAIChange;
     var pluginChanges = Array.from(pendingPluginChanges.values());
     latestAIChange = null;
-    if (aiChange) toast(tr('AI 写入《') + aiChange.title + tr('》'), { ai: true });
     changedNoteIds = new Set();
     importedNotesChanged = false;
-    return refreshAll({ keepSelection: true }).then(function () {
+    return refreshAll({ keepSelection: true, retryChanges: true }).then(function () {
       var selected = state.note && state.note.id;
       var token = selectionToken;
       if (selected && (imported || ids.has(selected))) {
@@ -2348,19 +2357,36 @@ export function startWorkspace() {
               state.note.version <= note.version && !hasUnsaved() && !saveInFlight && !historyWriteInFlight) {
             state.note = note; renderEditor();
           }
+        }, function (err) {
+          if (err.status !== 404) throw err;
+          if (token === selectionToken && state.selectedId === selected && !hasUnsaved() && !saveInFlight && !historyWriteInFlight) {
+            state.selectedId = null;
+            state.note = null;
+            renderEditor();
+          }
         });
       }
-    }).catch(function (err) { toast(err.message); }).then(function () {
+    }).then(function () {
+      clearTimeout(refreshRetry);
+      refreshRetry = null;
+      retryDelay = 1000;
+      if (aiChange) toast(tr('AI 写入《') + aiChange.title + tr('》'), { ai: true });
       pluginChanges.forEach(function (change) {
         if (pendingPluginChanges.get(change.noteId) === change) {
           pendingPluginChanges.delete(change.noteId);
           pluginEvent('note:change', change);
         }
       });
-    }).then(function () {
       if ($('drawer').classList.contains('show') && state.tab === 'activity') return loadActivity();
+    }, function (err) {
+      ids.forEach(function (id) { changedNoteIds.add(id); });
+      importedNotesChanged = importedNotesChanged || imported;
+      latestAIChange = latestAIChange || aiChange;
+      if (retryDelay === 1000) toast(err.message);
+      retryChangesLater();
+      retryDelay = Math.min(30000, retryDelay * 2);
     });
-  });
+  }
 
   function handleChange(data) {
     if (data.noteId) pendingPluginChanges.set(data.noteId, data);

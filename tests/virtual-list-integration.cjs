@@ -22,7 +22,9 @@ function appHarness(fetch) {
     openForm = function (options) { window.testApp.form = options; };
     closeForm = function () {};
     refreshAll = function () { return Promise.resolve(); };
-    window.testApp = {state, selectNote, newNote, flushSave, savedThen, render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
+    queueChangeRefresh = function () {};
+    window.testApp = {state, selectNote, newNote, flushSave, savedThen, handleChange, refreshChanges,
+      render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
   source = source.replace('export function startWorkspace()', 'function startWorkspace()') + '; startWorkspace();';
   vm.runInNewContext(source,{window, fetch, document:{getElementById:element,activeElement:null},setTimeout,clearTimeout,console});
   return {app:window.testApp,rows:element('rows'),element};
@@ -60,6 +62,22 @@ test('editor conflict retains local draft and saves a copy only after confirmati
   assert.equal(requests[1].url, '/api/notes');
   assert.equal(requests[1].body.content, 'my draft');
   assert.equal(app.state.note.id, 'copy');
+});
+test('refresh retries failed events and ignores stale versions', async () => {
+  let attempts = 0;
+  const {app} = appHarness(async () => {
+    if (++attempts === 1) throw new Error('offline');
+    return {ok:true,json:async () => ({id:'id',version:attempts === 2 ? 3 : 2,title:'',content:''})};
+  });
+  app.state.selectedId = 'id';
+  app.state.note = {id:'id',version:1,title:'',content:''};
+  app.handleChange({noteId:'id'});
+  await app.refreshChanges();
+  await app.refreshChanges();
+  assert.equal(app.state.note.version, 3);
+  app.handleChange({noteId:'id'});
+  await app.refreshChanges();
+  assert.equal(app.state.note.version, 3);
 });
 test('slow creation does not steal focus from a later selection', async () => {
   let finish;
