@@ -56,6 +56,37 @@ func callToolResult(t *testing.T, s *Server, sess *SessionInfo, name string, arg
 	}
 }
 
+func TestUpdateNoteExpectedVersion(t *testing.T) {
+	server, st := newTestServer(t)
+	note, err := st.CreateNote(store.NoteInput{Content: "before"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := &SessionInfo{Initialized: true}
+	read := callToolResult(t, server, session, "get_note", map[string]any{"id": note.ID})
+	version := read.StructuredContent.(map[string]any)["version"]
+	if version != note.Version {
+		t.Fatal(version)
+	}
+	args := map[string]any{"id": note.ID, "expected_version": version, "content": "after"}
+	if result := callToolResult(t, server, session, "update_note", args); result.IsError {
+		t.Fatal(result)
+	}
+	args["content"] = "stale"
+	result := callToolResult(t, server, session, "update_note", args)
+	if !result.IsError || result.StructuredContent.(map[string]any)["code"] != "VERSION_CONFLICT" {
+		t.Fatal(result)
+	}
+	args["expected_version"] = 2.5
+	if !callToolResult(t, server, session, "update_note", args).IsError {
+		t.Fatal("fractional version accepted")
+	}
+	got, err := st.GetNote(note.ID)
+	if err != nil || got.Content != "after" {
+		t.Fatal(got, err)
+	}
+}
+
 func toolText(res *ToolResult) string {
 	var b strings.Builder
 	for _, c := range res.Content {

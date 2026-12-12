@@ -74,12 +74,13 @@ func (s *Server) tools() []Tool {
 			Description: "修改已有笔记的标题、正文、笔记本、标签或置顶状态。只传需要修改的字段；" +
 				"修改正文会保存历史版本。若只想在末尾追加内容，请用 append_to_note。",
 			InputSchema: object(map[string]any{
-				"id":       str("要更新的笔记 id。"),
-				"title":    str("新标题（可选）。"),
-				"content":  str("新的完整正文（可选，会替换原文）。"),
-				"notebook": str("移动到某个笔记本（可选，不存在会自动创建）。"),
-				"tags":     strArray("新的标签集合（可选，会替换原有标签）。"),
-				"pinned":   boolean("置顶状态（可选）。"),
+				"id":               str("要更新的笔记 id。"),
+				"expected_version": integer("传入 get_note 返回的 version；版本冲突时重新读取并合并，不要直接重试覆盖。"),
+				"title":            str("新标题（可选）。"),
+				"content":          str("新的完整正文（可选，会替换原文）。"),
+				"notebook":         str("移动到某个笔记本（可选，不存在会自动创建）。"),
+				"tags":             strArray("新的标签集合（可选，会替换原有标签）。"),
+				"pinned":           boolean("置顶状态（可选）。"),
 			}, "id"),
 			Annotations: map[string]any{"title": "更新笔记", "readOnlyHint": false, "destructiveHint": true},
 			handler:     s.handleUpdateNote,
@@ -373,13 +374,14 @@ func (s *Server) handleGetNote(tc *Context, args map[string]any) ToolResult {
 	if err != nil {
 		return errorResult("%v", err)
 	}
-	header := fmt.Sprintf("# %s\n\n> id: %s · 笔记本: %s · 标签: %s · %d 字 · 更新于 %s\n\n",
-		note.Title, note.ID, orDash(note.NotebookName), orDash(strings.Join(note.Tags, ", ")),
+	header := fmt.Sprintf("# %s\n\n> id: %s · version: %d · 笔记本: %s · 标签: %s · %d 字 · 更新于 %s\n\n",
+		note.Title, note.ID, note.Version, orDash(note.NotebookName), orDash(strings.Join(note.Tags, ", ")),
 		note.WordCount, note.UpdatedAt.Local().Format("2006-01-02 15:04"))
 	return textResultWithData(header+note.Content, map[string]any{
 		"id":        note.ID,
 		"title":     note.Title,
 		"content":   note.Content,
+		"version":   note.Version,
 		"notebook":  note.NotebookName,
 		"tags":      note.Tags,
 		"pinned":    note.Pinned,
@@ -399,6 +401,14 @@ func (s *Server) handleUpdateNote(tc *Context, args map[string]any) ToolResult {
 		id = note.ID
 	}
 	patch := store.NotePatch{Source: "mcp"}
+	if raw, supplied := args["expected_version"]; supplied {
+		value, ok := raw.(float64)
+		version := int(value)
+		if !ok || version < 1 || float64(version) != value {
+			return errorResult("expected_version 必须是正整数")
+		}
+		patch.ExpectedVersion = &version
+	}
 	if v, ok := args["title"]; ok && v != nil {
 		t := argString(args, "title")
 		patch.Title = &t
@@ -421,6 +431,15 @@ func (s *Server) handleUpdateNote(tc *Context, args map[string]any) ToolResult {
 
 	note, err := tc.Store.UpdateNote(id, patch)
 	if err != nil {
+		if err == store.ErrVersionConflict && patch.ExpectedVersion != nil {
+			data := map[string]any{"code": "VERSION_CONFLICT", "expectedVersion": *patch.ExpectedVersion}
+			if current, readErr := tc.Store.GetNote(id); readErr == nil {
+				data["currentVersion"] = current.Version
+			}
+			result := errorResult("笔记已变化，请重新读取并合并")
+			result.StructuredContent = data
+			return result
+		}
 		if err == store.ErrNotFound {
 			return errorResult("找不到 id 为 %s 的笔记。", id)
 		}
@@ -432,7 +451,7 @@ func (s *Server) handleUpdateNote(tc *Context, args map[string]any) ToolResult {
 	return textResultWithData(fmt.Sprintf("已更新《%s》。\n- id: %s\n- 笔记本: %s\n- %s\n- 链接: %s",
 		note.Title, note.ID, orDash(note.NotebookName), noteFacts(note), s.noteLink(note)),
 		map[string]any{"id": note.ID, "title": note.Title, "notebook": note.NotebookName,
-			"tags": note.Tags, "wordCount": note.WordCount, "updatedAt": note.UpdatedAt, "url": s.noteLink(note)})
+			"version": note.Version, "tags": note.Tags, "wordCount": note.WordCount, "updatedAt": note.UpdatedAt, "url": s.noteLink(note)})
 }
 
 func (s *Server) handleAppendNote(tc *Context, args map[string]any) ToolResult {
