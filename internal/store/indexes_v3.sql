@@ -25,6 +25,18 @@ CREATE INDEX IF NOT EXISTS idx_notes_source
     ON notes(source, deleted_at, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notes_external_live
     ON notes(external_id, deleted_at);
+CREATE TRIGGER IF NOT EXISTS prevent_duplicate_external_insert
+BEFORE INSERT ON notes WHEN NEW.external_id <> '' AND NEW.deleted_at IS NULL
+BEGIN
+    SELECT RAISE(ABORT, '外部 ID 已被其他笔记使用') WHERE EXISTS (
+        SELECT 1 FROM notes WHERE external_id = NEW.external_id AND deleted_at IS NULL);
+END;
+CREATE TRIGGER IF NOT EXISTS prevent_duplicate_external_restore
+BEFORE UPDATE OF deleted_at, external_id ON notes WHEN NEW.external_id <> '' AND NEW.deleted_at IS NULL
+BEGIN
+    SELECT RAISE(ABORT, '外部 ID 已被其他笔记使用') WHERE EXISTS (
+        SELECT 1 FROM notes WHERE external_id = NEW.external_id AND deleted_at IS NULL AND id <> OLD.id);
+END;
 CREATE INDEX IF NOT EXISTS idx_notes_title_lower
     ON notes(lower(title));
 CREATE INDEX IF NOT EXISTS idx_notes_tags_text

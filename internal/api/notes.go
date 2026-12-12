@@ -153,6 +153,10 @@ func (s *Server) handleDeleteNote(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleRestoreNote(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := s.store.Restore(id); err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		writeError(w, http.StatusNotFound, "回收站里没有这篇笔记")
 		return
 	}

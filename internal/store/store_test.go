@@ -191,6 +191,32 @@ func TestConcurrentFirstUpsertAcrossStores(t *testing.T) {
 	}
 }
 
+func TestExternalIdentityAndRestoreConflict(t *testing.T) {
+	st := newTestStore(t)
+	input := NoteInput{Title: "README", ExternalID: "one", Content: "one", IfExists: "replace"}
+	first, err := st.CreateNote(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.ExternalID, input.Content = "two", "two"
+	second, created, err := st.UpsertNote(input)
+	if err != nil || !created || first.ID == second.ID {
+		t.Fatal(second, err)
+	}
+	if err := st.SoftDelete(second.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateNote(input); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Restore(second.ID); err == nil {
+		t.Fatal("restored duplicate external id")
+	}
+	if _, err := st.CreateNote(input); err == nil {
+		t.Fatal("created duplicate external id")
+	}
+}
+
 func TestUpsertByExternalID(t *testing.T) {
 	st := newTestStore(t)
 

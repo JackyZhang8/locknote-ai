@@ -386,13 +386,18 @@ func upsertNote(tx *sql.Tx, in NoteInput) (*Note, bool, error) {
 func findExisting(db noteReader, in NoteInput) (*Note, error) {
 	if strings.TrimSpace(in.ExternalID) != "" {
 		var id string
-		err := db.QueryRow(`SELECT id FROM notes WHERE external_id = ? AND deleted_at IS NULL LIMIT 1`, in.ExternalID).Scan(&id)
-		if err == nil {
-			return readNote(db, id)
-		}
-		if err != sql.ErrNoRows {
+		var count int
+		err := db.QueryRow(`SELECT COALESCE(MIN(id), ''), COUNT(*) FROM notes WHERE external_id = ? AND deleted_at IS NULL`, in.ExternalID).Scan(&id, &count)
+		if err != nil {
 			return nil, err
 		}
+		if count == 0 {
+			return nil, nil
+		}
+		if count > 1 {
+			return nil, fmt.Errorf("外部 ID 对应多篇笔记，请先处理重复记录")
+		}
+		return readNote(db, id)
 	}
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
