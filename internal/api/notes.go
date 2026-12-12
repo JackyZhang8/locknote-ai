@@ -131,6 +131,10 @@ func (s *Server) handleDeleteNote(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Query().Get("hard") == "1" {
 		if err := s.store.HardDelete(id); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				writeError(w, http.StatusConflict, "只能永久删除回收站中的笔记")
+				return
+			}
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}

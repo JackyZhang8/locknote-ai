@@ -110,7 +110,7 @@ func (s *Server) tools() []Tool {
 		{
 			Name:        "delete_note",
 			Title:       "删除笔记",
-			Description: "把笔记移到回收站（默认，可恢复）。设置 hard=true 会永久删除，仅在用户明确要求时使用。",
+			Description: "把笔记移到回收站（默认，可恢复）。hard=true 只能永久删除回收站中的笔记，仅在用户明确要求时使用。",
 			InputSchema: object(map[string]any{
 				"id":   str("笔记 id。"),
 				"hard": boolean("是否永久删除，默认 false（进回收站）。"),

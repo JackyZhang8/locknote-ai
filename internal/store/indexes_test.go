@@ -211,6 +211,15 @@ func TestMaterialisedInvertedListsStayConsistent(t *testing.T) {
 	}
 
 	// Hard delete cascades note_tags deletes; triggers must still clean up.
+	if err := st.HardDelete(n.ID); err == nil {
+		t.Fatal("permanently deleted restored note")
+	}
+	if count, err := st.BatchAction([]string{n.ID}, "purge", ""); err == nil || count != 0 {
+		t.Fatal("purged restored note")
+	}
+	if err := st.SoftDelete(n.ID); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.HardDelete(n.ID); err != nil {
 		t.Fatal(err)
 	}

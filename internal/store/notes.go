@@ -666,7 +666,7 @@ func (s *Store) Restore(id string) error {
 
 // HardDelete removes a note permanently.
 func (s *Store) HardDelete(id string) error {
-	res, err := s.db.Exec(`DELETE FROM notes WHERE id = ?`, id)
+	res, err := s.db.Exec(`DELETE FROM notes WHERE id = ? AND deleted_at IS NOT NULL`, id)
 	if err != nil {
 		return err
 	}
@@ -801,7 +801,7 @@ func (s *Store) BatchAction(ids []string, action, notebookID string) (int, error
 		case "restore":
 			result, err = tx.Exec(`UPDATE notes SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NOT NULL`, nowString(), id)
 		case "purge":
-			result, err = tx.Exec(`DELETE FROM notes WHERE id = ?`, id)
+			result, err = tx.Exec(`DELETE FROM notes WHERE id = ? AND deleted_at IS NOT NULL`, id)
 		case "pin", "unpin":
 			pinned := action == "pin"
 			_, err = updateNote(tx, id, NotePatch{Pinned: &pinned})
