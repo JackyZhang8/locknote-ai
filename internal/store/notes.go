@@ -297,7 +297,7 @@ func updateNote(tx *sql.Tx, id string, p NotePatch) (*Note, error) {
 	// a note should not flood the history.
 	if (content != cur.Content || title != cur.Title) && !emptyPlaceholder(cur.Title, cur.Content) {
 		var previousTitle, previousBody, previousTime, previousSource string
-		historyErr := tx.QueryRow(`SELECT title,content,created_at,source FROM note_revisions WHERE note_id=? ORDER BY created_at DESC LIMIT 1`, id).Scan(&previousTitle, &previousBody, &previousTime, &previousSource)
+		historyErr := tx.QueryRow(`SELECT title,content,created_at,source FROM note_revisions WHERE note_id=? ORDER BY version DESC, created_at DESC, id DESC LIMIT 1`, id).Scan(&previousTitle, &previousBody, &previousTime, &previousSource)
 		if historyErr != nil && historyErr != sql.ErrNoRows {
 			return nil, historyErr
 		}
@@ -312,9 +312,7 @@ func updateNote(tx *sql.Tx, id string, p NotePatch) (*Note, error) {
 				return nil, err
 			}
 		}
-		// Keep the last 20 revisions per note.
-		if _, err := tx.Exec(`DELETE FROM note_revisions WHERE note_id = ? AND id NOT IN (
-			SELECT id FROM note_revisions WHERE note_id = ? ORDER BY created_at DESC LIMIT 20)`, id, id); err != nil {
+		if err := pruneRevisions(tx, id, 32<<20); err != nil {
 			return nil, err
 		}
 	}
@@ -855,6 +853,18 @@ type Revision struct {
 	Words     int       `json:"words"`
 }
 
+func pruneRevisions(tx *sql.Tx, noteID string, budget int) error {
+	_, err := tx.Exec(`WITH ranked AS (
+   SELECT id, row_number() OVER newest AS position,
+          sum(octet_length(title) + octet_length(content)) OVER newest AS used
+   FROM note_revisions WHERE note_id = ?
+   WINDOW newest AS (ORDER BY version DESC, created_at DESC, id DESC)
+ ) DELETE FROM note_revisions WHERE id IN (
+   SELECT id FROM ranked WHERE position > 20 OR (position > 1 AND used > ?)
+ )`, noteID, budget)
+	return err
+}
+
 // Revisions lists stored versions for a note, newest first.
 func (s *Store) Revisions(noteID string, limit int) ([]Revision, error) {
 	if limit <= 0 {
@@ -862,7 +872,7 @@ func (s *Store) Revisions(noteID string, limit int) ([]Revision, error) {
 	}
 	rows, err := s.db.Query(
 		`SELECT id, note_id, title, content, source, version, created_at
-		 FROM note_revisions WHERE note_id = ? ORDER BY created_at DESC LIMIT ?`, noteID, limit)
+		 FROM note_revisions WHERE note_id = ? ORDER BY version DESC, created_at DESC, id DESC LIMIT ?`, noteID, limit)
 	if err != nil {
 		return nil, err
 	}

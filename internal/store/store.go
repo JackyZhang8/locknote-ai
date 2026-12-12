@@ -101,6 +101,10 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	migrateDone()
+	if _, err := db.Exec(`DELETE FROM write_receipts WHERE expires <= ?`, time.Now().Unix()); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("store: clean expired receipts: %w", err)
+	}
 	seedDone := startup.Stage("startup.database.seed")
 	defer seedDone()
 	if err := s.ensureSeed(); err != nil {

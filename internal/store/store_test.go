@@ -640,6 +640,33 @@ func TestListMetaCountsAfterGroupedRewrite(t *testing.T) {
 	}
 }
 
+func TestRevisionBudgetKeepsNewestByVersionAndCountsBytes(t *testing.T) {
+	st := newTestStore(t)
+	note, err := st.CreateNote(NoteInput{Title: "a", Content: "字"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := st.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	for version := 2; version <= 24; version++ {
+		if _, err := tx.Exec(`INSERT INTO note_revisions(id,note_id,title,content,version,created_at) VALUES(?,?, 'a','字',?,'2000-01-01')`, NewID("rev"), note.ID, version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ budget, count int }{{1024, 20}, {8, 2}, {1, 1}} {
+		if err := pruneRevisions(tx, note.ID, tc.budget); err != nil {
+			t.Fatal(err)
+		}
+		var count, oldest int
+		if err := tx.QueryRow(`SELECT COUNT(*),MIN(version) FROM note_revisions WHERE note_id=?`, note.ID).Scan(&count, &oldest); err != nil || count != tc.count || oldest != 25-count {
+			t.Fatal(tc, count, oldest, err)
+		}
+	}
+}
+
 func TestRevisionsAreRecorded(t *testing.T) {
 	st := newTestStore(t)
 
