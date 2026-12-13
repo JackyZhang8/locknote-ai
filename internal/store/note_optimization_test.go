@@ -260,3 +260,60 @@ func TestStatsGroupsUsePinnedSnapshot(t *testing.T) {
 		}
 	}
 }
+func TestSnapshotsDuringRepeatedWrites(t *testing.T) {
+	reader := newCleanV3Store(t)
+	writer, err := Open(reader.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { writer.Close() })
+	note, err := writer.CreateNote(NoteInput{Title: "snapshot", Content: "one", Tags: []string{"one"}, Notebook: "one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		for index := range 40 {
+			value := []string{"two", "one"}[index%2]
+			if _, err := writer.UpdateNote(note.ID, NotePatch{Content: &value, Notebook: &value, Tags: &[]string{value}}); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	for range 60 {
+		notes, total, err := reader.ListNotes(ListFilter{WithBody: true})
+		if err != nil || total != 1 || len(notes) != 1 {
+			t.Fatal(total, err)
+		}
+		current := notes[0]
+		if len(current.Tags) != 1 || current.Tags[0] != current.Content || current.NotebookName != current.Content {
+			t.Fatalf("mixed snapshot: %+v", current)
+		}
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.CheckDatabase(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCancelledPageReleasesSnapshot(t *testing.T) {
+	st := newTestStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, _, err := st.ListNotesContext(ctx, ListFilter{}); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if _, _, err := st.listNotes(context.Background(), ListFilter{WithBody: true}, 1); !errors.Is(err, ErrResourceLimit) {
+		t.Fatal(err)
+	}
+	if st.db.Stats().InUse != 0 {
+		t.Fatal("snapshot retained after failure")
+	}
+	if _, err := st.CreateNote(NoteInput{Title: "after error"}); err != nil {
+		t.Fatal(err)
+	}
+}
