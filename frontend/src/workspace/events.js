@@ -14,6 +14,15 @@ export function createWorkspaceEvents({
   let generation = 0;
   let reads = new AbortController();
   var queueChangeRefresh = window.LNListPerformance.createQueue(refreshChanges);
+  const queueSystem = window.LNListPerformance.createQueue(() => {
+    if (!paused) return loadSystem();
+  });
+  const queueSettings = window.LNListPerformance.createQueue(async () => {
+    if (paused) return;
+    const signal = reads.signal;
+    await loadSettings(true, signal);
+    if (!signal.aborted) refreshLanguage();
+  });
   function retryChangesLater() {
     if (paused || refreshRetry !== null) return;
     refreshRetry = setTimeout(function () {
@@ -84,13 +93,9 @@ export function createWorkspaceEvents({
 
   function handleChange(data) {
     if (paused) return;
+    if (data.type === 'token.changed') { queueSystem(); return; }
+    if (data.type === 'settings.changed') { queueSettings(); return; }
     if (data.noteId) pendingPluginChanges.set(data.noteId, data);
-    if (data.type === 'token.changed') { loadSystem(); return; }
-    if (data.type === 'settings.changed') {
-      const signal = reads.signal;
-      loadSettings(true, signal).then(function () { if (!signal.aborted) refreshLanguage(); });
-      return;
-    }
     if (data.noteId) changedNoteIds.add(data.noteId);
     if (data.noteId && data.source && data.source !== 'web' && !data.source.startsWith('plugin:')) latestAIChange = data;
     if (data.type === 'notes.imported' || data.type === 'notes.batch' || data.type === 'library.changed') importedNotesChanged = true;
@@ -105,6 +110,8 @@ export function createWorkspaceEvents({
     generation++;
     reads.abort();
     queueChangeRefresh.cancel?.();
+    queueSystem.cancel?.();
+    queueSettings.cancel?.();
     const stop = stopEvents;
     stopEvents = null;
     clearTimeout(refreshRetry);

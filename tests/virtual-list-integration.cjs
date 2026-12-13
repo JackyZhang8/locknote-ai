@@ -927,3 +927,26 @@ test('cancelled preference reads never restore defaults or apply stale settings'
     assert.equal(state.prefs.theme, 'dark');
   }
 });
+test('preferences and token bursts use independent cancellable refresh queues', async () => {
+  const {createWorkspaceEvents} = await import('../frontend/src/workspace/events.js');
+  const jobs = new Set(), calls = [];
+  const events = createWorkspaceEvents({
+    window:{LNListPerformance:{createQueue(run) {
+      const enqueue = () => jobs.add(run);
+      enqueue.cancel = () => jobs.delete(run);
+      return enqueue;
+    }}},
+    loadSettings:async () => calls.push('settings'), refreshLanguage:() => calls.push('language'),
+    loadSystem:async () => calls.push('system'), listRequests:{cancel() {}}
+  });
+  for (let index = 0; index < 100; index++) {
+    events.handleChange({type:'settings.changed'});
+    events.handleChange({type:'token.changed'});
+  }
+  assert.equal(jobs.size, 2);
+  assert.deepEqual(calls, []);
+  await Promise.all([...jobs].map(run => run()));
+  assert.deepEqual(calls, ['settings','system','language']);
+  events.disconnectEvents();
+  assert.equal(jobs.size, 0);
+});
