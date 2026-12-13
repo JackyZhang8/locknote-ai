@@ -1,5 +1,5 @@
 export function createDrafts({
-  state, writes, $, tr, api, toast, hasUnsaved, handleChange, window
+  state, writes, $, tr, api, toast, hasUnsaved, handleChange, window, showDraftDownload
 }) {
   var draftSession = window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : Date.now() + '-' + Math.random();
   var draftWarning = false;
@@ -13,7 +13,11 @@ export function createDrafts({
   }
   function persistDraft() {
     var note = state.note;
-    if (!note || note.deletedAt || !draftPrefix()) return;
+    if (!note || note.deletedAt) return;
+    if (!draftPrefix()) {
+      if (hasUnsaved()) showDraftDownload?.(true);
+      return;
+    }
     try {
       var key = draftKey(note);
       if (!hasUnsaved() && !writes.saving && !writes.external) {
@@ -24,7 +28,12 @@ export function createDrafts({
         noteId: note.id, baseVersion: note.version, title: $('docTitle').value,
         content: $('docBody').value, updatedAt: Date.now(), plugin: !!writes.pluginSource
       }));
-    } catch (err) { warnDraftStorage(); }
+      if (draftWarning && !['failed', 'conflict'].includes(state.savePhase)) showDraftDownload?.(false);
+      draftWarning = false;
+    } catch (err) {
+      showDraftDownload?.(true);
+      warnDraftStorage();
+    }
   }
   function reclaimDuplicates(saved) {
     const storage = window.localStorage;

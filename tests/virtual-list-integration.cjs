@@ -1082,3 +1082,21 @@ test('normalized no-op title saves accept an unchanged revision', async () => {
   assert.equal(element('docTitle').value, 'Title');
   assert.equal(app.state.savePhase, 'clean');
 });
+test('draft quota failure preserves the previous checkpoint and offers download until storage recovers', async () => {
+  const {createDrafts} = await import('../frontend/src/workspace/drafts.js');
+  const storage = draftStorage(), notices = [], downloads = [];
+  const state = {system:{dbPath:'isolated'}, note:{id:'n',version:1}};
+  let text = 'first';
+  const drafts = createDrafts({state, writes:{}, window:{localStorage:storage}, $:() => ({value:text}),
+    hasUnsaved:() => true, tr:String, toast:msg => notices.push(msg), showDraftDownload:value => downloads.push(value)});
+  drafts.persistDraft();
+  const write = storage.setItem;
+  storage.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };
+  text = 'second'; drafts.persistDraft(); drafts.persistDraft();
+  assert.equal(notices.length, 1);
+  assert.equal(downloads.at(-1), true);
+  assert.equal(JSON.parse(storage.getItem(storage.key(0))).content, 'first');
+  storage.setItem = write; drafts.persistDraft();
+  assert.equal(JSON.parse(storage.getItem(storage.key(0))).content, 'second');
+  assert.equal(downloads.at(-1), false);
+});

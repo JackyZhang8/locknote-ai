@@ -300,7 +300,7 @@ export function startWorkspace() {
   }
 
   const { persistDraft, clearSavedDraft, showRecovery } = createDrafts({
-    state, writes, $, tr, api, hasUnsaved, window,
+    state, writes, $, tr, api, hasUnsaved, window, showDraftDownload,
     toast: message => toast(message), handleChange: change => handleChange(change)
   });
 
