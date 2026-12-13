@@ -73,8 +73,17 @@ func TestListExcerptCacheTracksWritesAndFallsBackForLegacyNotes(t *testing.T) {
 }
 
 func TestRevisionListUsesOrderedIndex(t *testing.T) {
+	assertOrderedIndex(t, "idx_revisions_version", revisionListSQL, "example", 20)
+}
+
+func TestTrashCleanupUsesOrderedPartialIndex(t *testing.T) {
+	assertOrderedIndex(t, "idx_notes_trash_cleanup", listTrashSQL)
+}
+
+func assertOrderedIndex(t *testing.T, index, query string, args ...any) {
+	t.Helper()
 	st := newCleanV3Store(t)
-	rows, err := st.db.Query("EXPLAIN QUERY PLAN "+revisionListSQL, "example", 20)
+	rows, err := st.db.Query("EXPLAIN QUERY PLAN "+query, args...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +100,7 @@ func TestRevisionListUsesOrderedIndex(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(plan, "idx_revisions_version") || strings.Contains(plan, "TEMP B-TREE") {
+	if !strings.Contains(plan, index) || strings.Contains(plan, "TEMP B-TREE") {
 		t.Fatal(plan)
 	}
 }

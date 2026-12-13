@@ -416,15 +416,14 @@ func (s *Server) emptyTrashProgress(ctx context.Context, ids []string,
 				state.Cancelled = true
 				return state
 			}
-			// ErrNotFound means another client removed it first. The id is
-			// gone from the trash either way, so the goal is met.
-			if err != store.ErrNotFound {
+			if !errors.Is(err, store.ErrNotFound) {
 				state.Error = err.Error()
 				return state
 			}
+		} else {
+			state.Deleted++
 		}
-		state.Deleted++
-		state.Remaining = total - state.Deleted
+		state.Remaining--
 		if !emit(state) {
 			state.Cancelled = true
 			return state

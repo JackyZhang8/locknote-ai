@@ -46,8 +46,10 @@ func (s *Store) ListTrashIDs() ([]string, error) {
 	return s.ListTrashIDsContext(context.Background())
 }
 
+const listTrashSQL = `SELECT id FROM notes WHERE deleted_at IS NOT NULL ORDER BY created_at, id`
+
 func (s *Store) ListTrashIDsContext(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM notes WHERE deleted_at IS NOT NULL ORDER BY created_at, id`)
+	rows, err := s.db.QueryContext(ctx, listTrashSQL)
 	if err != nil {
 		return nil, err
 	}

@@ -19,6 +19,8 @@ CREATE INDEX IF NOT EXISTS idx_notes_title_sort
     ON notes(deleted_at, pinned DESC, title COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_notes_trash
     ON notes(deleted_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notes_trash_cleanup
+    ON notes(created_at, id) WHERE deleted_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_notes_notebook_list
     ON notes(notebook_id, deleted_at, pinned DESC, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notes_source

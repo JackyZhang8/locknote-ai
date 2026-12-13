@@ -317,6 +317,25 @@ func TestEmptyTrashProgressStopsWhenClientDisconnects(t *testing.T) {
 	}
 }
 
+func TestEmptyTrashDoesNotCountConcurrentlyRestoredNotes(t *testing.T) {
+	server := settingsServer(t)
+	seedTrash(t, server, 2)
+	ids, err := server.store.ListTrashIDs()
+	if err != nil || len(ids) != 2 {
+		t.Fatal(ids, err)
+	}
+	if err := server.store.Restore(ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	state := server.emptyTrashProgress(context.Background(), ids, func(trashProgress) bool { return true })
+	if !state.Done || state.Deleted != 1 || state.Remaining != 0 {
+		t.Fatalf("progress=%+v", state)
+	}
+	if note, err := server.store.GetNote(ids[0]); err != nil || note.DeletedAt != nil {
+		t.Fatal(note, err)
+	}
+}
+
 func TestEmptyTrashProgressStopsOnCancelledContext(t *testing.T) {
 	s := settingsServer(t)
 	seedTrash(t, s, 3)
