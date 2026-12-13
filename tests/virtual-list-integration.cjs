@@ -861,3 +861,37 @@ test('trash cleanup rejects malformed terminal records with or without streaming
   assert.deepEqual(messages, Array(4).fill('清空回收站失败'));
   assert.ok(bodies.every(body => !body.locked));
 });
+test('backup disconnect, disk failure and cancellation abort the writer and unlock the stream', async () => {
+  const {readBackup} = await import('../frontend/src/workspace/backup-stream.js');
+  for (const fault of ['network', 'disk', 'cancel']) {
+    const events = [];
+    const controller = new AbortController();
+    const stream = new ReadableStream({start(source) {
+      if (fault === 'network') source.error(Error('network'));
+      else { source.enqueue(new Uint8Array(30)); source.enqueue(new Uint8Array(12)); source.close(); }
+    }});
+    const writer = {
+      async write() {
+        events.push('write');
+        if (fault === 'disk') throw Error('disk');
+        controller.abort(Error('cancel'));
+      },
+      async abort() { events.push('abort'); throw Error('cleanup'); },
+      async close() { events.push('close'); }
+    };
+    await assert.rejects(readBackup(new Response(stream), 0, () => {}, 'invalid', writer, controller.signal), {message:fault});
+    assert.deepEqual(events, fault === 'network' ? ['abort'] : ['write', 'abort']);
+    assert.equal(stream.locked, false);
+  }
+});
+test('export rejects duplicate requests and allows retry after truncated fallback download', async t => {
+  const {createLibraryTransfers} = await import('../frontend/src/workspace/library-transfers.js');
+  const messages = [];
+  const element = {style:{}, classList:{add() {}, remove() {}}, addEventListener() {}, removeEventListener() {}, querySelector:() => element};
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => ({ok:true, headers:new Headers(), blob:async () => new Blob(['short'])}));
+  const transfers = createLibraryTransfers({$:() => element, tr:String, fmt:String, toast:msg => messages.push(msg)});
+  await Promise.all([transfers.exportBackup(), transfers.exportBackup()]);
+  await transfers.exportBackup();
+  assert.equal(fetchMock.mock.callCount(), 2);
+  assert.deepEqual(messages, Array(2).fill('备份文件不完整，请重新导出'));
+});
