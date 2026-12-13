@@ -162,6 +162,11 @@ func (s *Store) migrate() error {
 	if version > schemaVersion || version < 0 {
 		return fmt.Errorf("数据库版本 %d 不受支持，请使用兼容版本打开", version)
 	}
+	if version == schemaVersion {
+		if err := s.checkCoreSchema(); err != nil {
+			return err
+		}
+	}
 	if version < schemaVersion {
 		if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`).Scan(&tables); err != nil {
 			return err

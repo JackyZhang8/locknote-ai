@@ -9,6 +9,29 @@ import (
 	"testing"
 )
 
+func TestOpenDoesNotRecreateLostHistoryTable(t *testing.T) {
+	st := newTestStore(t)
+	if _, err := st.db.Exec("DROP TABLE note_revisions"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if opened, err := Open(st.Path()); err == nil {
+		opened.Close()
+		t.Fatal("silently replaced history")
+	}
+	db, err := openMaintenance(st.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var count int
+	if err := db.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name='note_revisions'`).Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+}
+
 func TestOpenPreservesOrphanedSQLiteFiles(t *testing.T) {
 	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
 		path := filepath.Join(t.TempDir(), "library.db")
