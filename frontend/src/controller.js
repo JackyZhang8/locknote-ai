@@ -1,3 +1,4 @@
+import { DEFAULT_PREFS, createWorkspaceState, createListRequests } from './workspace/state.js';
 import { createLibraryTransfers } from './workspace/library-transfers.js';
 
 /* Locknote MCP — workspace app */
@@ -40,43 +41,8 @@ export function startWorkspace() {
     return out;
   };
 
-  var DEFAULT_PREFS = {
-    theme: 'green', language: 'zh-CN', editorMode: 'auto',
-    fontSize: 'medium', aiNotebook: '', showAiBadge: 'true'
-  };
-
-  var state = {
-    scope: 'all',
-    searchActive: false,
-    notes: [],
-    total: 0,
-    hasMore: false,
-    loadingMore: false,
-    listToken: 0,
-    listKey: '',
-    stats: null,
-    notebooks: [],
-    tags: [],
-    folderLimit: SIDEBAR_PAGE,
-    tagLimit: SIDEBAR_PAGE,
-    selectedId: null,
-    note: null,
-    query: '',
-    sort: 'updated',
-    multi: false,
-    chosen: new Set(),
-    preview: false,
-    system: null,
-    tab: 'connect',
-    client: 'claude',
-    loading: false,
-    saveTimer: null,
-    saveDeadline: null,
-    savePhase: 'clean',
-    lastLocalEdit: 0,
-    prefs: Object.assign({}, DEFAULT_PREFS),
-    settingsTab: 'general'
-  };
+  const state = createWorkspaceState(SIDEBAR_PAGE);
+  const listRequests = createListRequests(state);
 
   /* ------------------------------------------------------------------ api */
 
@@ -350,33 +316,20 @@ export function startWorkspace() {
     return [state.scope, state.query, state.sort].join('\u0001');
   }
 
-  var listRequest = null;
-  function fetchList(offset) {
-    if (listRequest) listRequest.abort();
-    var request = typeof AbortController === 'function' ? new AbortController() : null;
-    listRequest = request;
-    return api('/notes?' + listQuery(offset), { signal: request && request.signal }).finally(function () {
-      if (listRequest === request) listRequest = null;
-    });
-  }
-
   function loadNotes(opts) {
     opts = opts || {};
-    var token = ++state.listToken;
+    const request = listRequests.begin(false);
     var key = listKey();
     // 换分类/搜索/排序时回到顶部；普通的后台刷新保留阅读位置。
     var resetScroll = key !== state.listKey;
     if (resetScroll) keyboardIndex = -1;
     state.listKey = key;
     var previousScroll = resetScroll ? 0 : $('rows').scrollTop;
-    state.loading = true;
-    state.loadingMore = false;
-    return fetchList(0).then(function (res) {
-      if (token !== state.listToken) return res; // 过滤条件已变化，丢弃过期响应
+    return api('/notes?' + listQuery(0), { signal: request.signal }).then(function (res) {
+      if (!request.finish()) return res;
       state.notes = res.notes || [];
       state.total = res.total || 0;
       state.hasMore = state.notes.length < state.total;
-      state.loading = false;
       renderList(previousScroll);
       if (!opts.keepSelection) {
         var stillThere = state.notes.some(function (n) { return n.id === state.selectedId; });
@@ -388,8 +341,7 @@ export function startWorkspace() {
       ensureFilled();
       return res;
     }).catch(function (err) {
-      if (token !== state.listToken) return;
-      state.loading = false;
+      if (!request.finish()) return;
       if (!opts.retryChanges) toast(err.message);
       if (opts.boot || opts.retryChanges) throw err;
     });
@@ -398,15 +350,13 @@ export function startWorkspace() {
   // 滚动接近底部时追加下一批；同一时刻只允许一个请求，且按 id 去重。
   function loadMoreNotes() {
     if (state.loading || state.loadingMore || !state.hasMore) return Promise.resolve(0);
-    var token = state.listToken;
+    const request = listRequests.begin(true);
     var offset = state.notes.length;
     var scroll = $('rows').scrollTop;
-    state.loadingMore = true;
     renderList();
     $('rows').scrollTop = scroll;
-    return fetchList(offset).then(function (res) {
-      if (token !== state.listToken) return 0;
-      state.loadingMore = false;
+    return api('/notes?' + listQuery(offset), { signal: request.signal }).then(function (res) {
+      if (!request.finish()) return 0;
       var seen = Object.create(null);
       state.notes.forEach(function (n) { seen[n.id] = 1; });
       var added = 0;
@@ -419,8 +369,7 @@ export function startWorkspace() {
       renderList(keep);
       return added;
     }).catch(function (err) {
-      if (token !== state.listToken) return 0;
-      state.loadingMore = false;
+      if (!request.finish()) return 0;
       renderList();
       toast(err.message);
       return 0;
@@ -2452,9 +2401,7 @@ export function startWorkspace() {
     stopEvents = null;
     clearTimeout(refreshRetry);
     refreshRetry = null;
-    state.listToken++;
-    if (listRequest) listRequest.abort();
-    state.loading = state.loadingMore = false;
+    listRequests.cancel();
   }
 
   function connectEvents() {

@@ -37,6 +37,26 @@ test('library transfers reject unsupported files before requesting a write', asy
   await transfers.importNoteFiles([{name:'sample.pdf'}]);
   assert.deepEqual(notices, ['只支持 Markdown 或 ZIP']);
 });
+test('workspace preferences, selection and pending pages belong to one instance', async () => {
+  const {createWorkspaceState, createListRequests} = await import('../frontend/src/workspace/state.js');
+  const first = createWorkspaceState(60);
+  const second = createWorkspaceState(60);
+  first.prefs.theme = 'changed';
+  first.chosen.add('note');
+  const requests = createListRequests(first);
+  const page = requests.begin(true);
+  assert.equal(first.loadingMore, true);
+  assert.equal(second.loadingMore, false);
+  assert.equal(second.chosen.size, 0);
+  assert.equal(second.prefs.theme, 'green');
+  const refresh = requests.begin(false);
+  assert.equal(page.signal.aborted, true);
+  assert.equal(page.finish(), false);
+  assert.equal(first.loading, true);
+  requests.cancel();
+  assert.equal(refresh.finish(), false);
+  assert.equal(first.loading, false);
+});
 test('superseded searches abort without resetting the next loading state', async () => {
   const pending = [];
   const {app} = appHarness((url, {signal}) => new Promise((resolve, reject) => {
