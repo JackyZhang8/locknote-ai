@@ -9,6 +9,41 @@ import (
 	"time"
 )
 
+func TestWALCheckpointPreservesOpenExportAndLatestWrite(t *testing.T) {
+	st := newCleanV3Store(t)
+	note, err := st.CreateNote(NoteInput{Title: "checkpoint", Content: "before"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	snapshot, err := st.OpenNoteExport(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer snapshot.Close()
+	content := "after"
+	if _, err := st.UpdateNote(note.ID, NotePatch{Content: &content}); err != nil {
+		t.Fatal(err)
+	}
+	var busy, frames, copied int
+	if err := st.db.QueryRow("PRAGMA wal_checkpoint(PASSIVE)").Scan(&busy, &frames, &copied); err != nil || frames <= copied {
+		t.Fatalf("active snapshot: busy=%d frames=%d copied=%d err=%v", busy, frames, copied, err)
+	}
+	batch, err := snapshot.NextBatch(ctx)
+	if err != nil || len(batch) != 1 || batch[0].Content != note.Content {
+		t.Fatal("snapshot changed", err)
+	}
+	if err := snapshot.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.db.QueryRow("PRAGMA wal_checkpoint(PASSIVE)").Scan(&busy, &frames, &copied); err != nil || busy != 0 || frames != copied {
+		t.Fatalf("released snapshot: busy=%d frames=%d copied=%d err=%v", busy, frames, copied, err)
+	}
+	if got, err := st.GetNote(note.ID); err != nil || got.Content != content {
+		t.Fatal("latest write lost", err)
+	}
+}
+
 func TestRepeatedSnapshotAndConnectionCancellation(t *testing.T) {
 	st := newCleanV3Store(t)
 	note, err := st.CreateNote(NoteInput{Title: "cycling", Content: "initial"})

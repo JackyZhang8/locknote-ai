@@ -6,9 +6,51 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
+
+func TestSQLiteFullRollsBackNoteAndAllowsRetry(t *testing.T) {
+	st := newTestStore(t)
+	note, err := st.CreateNote(NoteInput{Title: "capacity", Content: "keep me", Tags: []string{"original"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pages, originalLimit int
+	if err := st.db.QueryRow("PRAGMA page_count").Scan(&pages); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.db.QueryRow("PRAGMA max_page_count").Scan(&originalLimit); err != nil {
+		t.Fatal(err)
+	}
+	setLimit := func(limit int) {
+		t.Helper()
+		var actual int
+		if err := st.db.QueryRow("PRAGMA max_page_count=" + strconv.Itoa(limit)).Scan(&actual); err != nil || actual != limit {
+			t.Fatalf("limit=%d actual=%d err=%v", limit, actual, err)
+		}
+	}
+	setLimit(pages)
+	content := strings.Repeat("capacity check ", 16384)
+	patch := NotePatch{ExpectedVersion: &note.Version, Content: &content, Tags: &[]string{"changed"}}
+	_, err = st.UpdateNote(note.ID, patch)
+	if problem := ClassifyStorageError(err); problem == nil || problem.Code != "DISK_FULL" {
+		t.Fatalf("expected disk full, got %v", err)
+	}
+	setLimit(originalLimit)
+	got, err := st.GetNote(note.ID)
+	if err != nil || got.Content != note.Content || got.Version != note.Version || strings.Join(got.Tags, ",") != "original" {
+		t.Fatalf("original not preserved: err=%v", err)
+	}
+	updated, err := st.UpdateNote(note.ID, patch)
+	if err != nil || updated.Version != note.Version+1 || updated.Content != content {
+		t.Fatalf("retry failed: %v", err)
+	}
+	if err := st.CheckDatabase(); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestWALPolicySurvivesConnectionReplacement(t *testing.T) {
 	st := newTestStore(t)
