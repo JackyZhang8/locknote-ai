@@ -143,6 +143,22 @@ function draftStorage() {
   return {get length() { return data.size; }, key:index => [...data.keys()][index],
     getItem:key => data.get(key), setItem:(key,value) => data.set(key,value), removeItem:key => data.delete(key)};
 }
+test('copying a draft keeps changes written by another window during the request', async () => {
+  const { createDrafts } = await import('../frontend/src/workspace/drafts.js');
+  const storage = draftStorage();
+  const key = 'locknote.draft.v1:db:other:n1';
+  const draft = { noteId: 'n1', baseVersion: 1, title: '', content: 'first' };
+  storage.setItem(key, JSON.stringify(draft));
+  const drafts = createDrafts({
+    state: { system: { dbPath: 'db' } }, window: { localStorage: storage }, tr: text => text,
+    api: async () => {
+      storage.setItem(key, JSON.stringify({ ...draft, content: 'second' }));
+      return { id: 'copy' };
+    }
+  });
+  await drafts.recoverDraft(drafts.recoveryDrafts()[0], 'copy');
+  assert.equal(drafts.recoveryDrafts()[0].content, 'second');
+});
 test('draft recovery isolates libraries and sessions and a late save preserves newer edits', () => {
   const storage = draftStorage();
   const {app, element} = appHarness(null, undefined, storage);
