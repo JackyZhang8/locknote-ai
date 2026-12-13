@@ -1,5 +1,43 @@
 package store
 
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+type ImportCounts struct{ Created, Updated, Skipped int }
+
+func (s *Store) ImportBatch(ctx context.Context, inputs []NoteInput, mode string) (ImportCounts, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return ImportCounts{}, err
+	}
+	defer tx.Rollback()
+	var counts ImportCounts
+	for index, input := range inputs {
+		if err := ctx.Err(); err != nil {
+			return ImportCounts{}, err
+		}
+		_, created, skipped, err := importNote(tx, input, mode)
+		if err != nil {
+			return ImportCounts{}, fmt.Errorf("整批导入已回滚，第 %d 篇失败：%w", index+1, err)
+		}
+		switch {
+		case skipped:
+			counts.Skipped++
+		case created:
+			counts.Created++
+		default:
+			counts.Updated++
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return ImportCounts{}, err
+	}
+	return counts, nil
+}
+
 // ImportNote keeps duplicate decisions within the persistence layer.
 func (s *Store) ImportNote(in NoteInput, mode string) (*Note, bool, bool, error) {
 	tx, err := s.db.Begin()
@@ -7,6 +45,17 @@ func (s *Store) ImportNote(in NoteInput, mode string) (*Note, bool, bool, error)
 		return nil, false, false, err
 	}
 	defer tx.Rollback()
+	note, created, skipped, err := importNote(tx, in, mode)
+	if err != nil || skipped {
+		return note, created, skipped, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, false, false, err
+	}
+	return note, created, skipped, nil
+}
+
+func importNote(tx *sql.Tx, in NoteInput, mode string) (*Note, bool, bool, error) {
 	existing, err := findExisting(tx, in)
 	if err != nil {
 		return nil, false, false, err
@@ -16,9 +65,6 @@ func (s *Store) ImportNote(in NoteInput, mode string) (*Note, bool, bool, error)
 		if err != nil {
 			return nil, false, false, err
 		}
-		if err := tx.Commit(); err != nil {
-			return nil, false, false, err
-		}
 		return n, true, false, nil
 	}
 	if existing.Content == in.Content || mode != "replace" {
@@ -26,9 +72,6 @@ func (s *Store) ImportNote(in NoteInput, mode string) (*Note, bool, bool, error)
 	}
 	n, err := updateNote(tx, existing.ID, NotePatch{Title: &in.Title, Content: &in.Content, Tags: &in.Tags, Notebook: &in.Notebook, Source: "import", ForceRevision: true})
 	if err != nil {
-		return nil, false, false, err
-	}
-	if err := tx.Commit(); err != nil {
 		return nil, false, false, err
 	}
 	return n, false, false, nil

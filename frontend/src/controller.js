@@ -2478,7 +2478,7 @@ export function startWorkspace() {
       files.forEach(function (file) { form.append('files', file, file.name); });
       $('importPick').disabled = true;
       $('importStatus').textContent = tr('正在导入…');
-      fetch('/api/import?duplicates=' + encodeURIComponent($('importDuplicates').value), { method: 'POST', body: form }).then(function (res) {
+      fetch('/api/import?atomic=1&duplicates=' + encodeURIComponent($('importDuplicates').value), { method: 'POST', body: form }).then(function (res) {
         return res.json().then(function (data) { if (!res.ok) throw new Error(data.error || tr('导入失败')); return data; });
       }).then(function (res) {
 

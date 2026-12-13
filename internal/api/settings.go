@@ -252,9 +252,20 @@ func (s *Server) handleImportMarkdown(w http.ResponseWriter, r *http.Request) {
 	}
 
 	created, skipped, updated := 0, 0, 0
+	atomic := r.URL.Query().Get("atomic") == "1"
+	mode := r.URL.Query().Get("duplicates")
+	var inputs []store.NoteInput
 	errs := []string{}
 	for _, f := range payload.Files {
+		if atomic && r.Context().Err() != nil {
+			writeError(w, http.StatusRequestTimeout, "导入已取消，未写入笔记")
+			return
+		}
 		if len(f.Content) > maxMarkdownFile {
+			if atomic {
+				writeError(w, 413, "单个文件超过 11 MiB，未导入任何笔记")
+				return
+			}
 			errs = append(errs, fmt.Sprintf("%s: 单个文件超过 11 MiB", f.Name))
 			continue
 		}
@@ -264,9 +275,14 @@ func (s *Server) handleImportMarkdown(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		title, notebook, tags, body := parseMarkdownImport(f.Name, content)
-		_, isNew, isSkipped, err := s.store.ImportNote(store.NoteInput{
+		input := store.NoteInput{
 			Title: title, Content: body, Notebook: notebook, Tags: tags,
-		}, r.URL.Query().Get("duplicates"))
+		}
+		if atomic {
+			inputs = append(inputs, input)
+			continue
+		}
+		_, isNew, isSkipped, err := s.store.ImportNote(input, mode)
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("%s: %v", f.Name, err))
 			continue
@@ -280,6 +296,15 @@ func (s *Server) handleImportMarkdown(w http.ResponseWriter, r *http.Request) {
 		} else {
 			updated++
 		}
+	}
+	if len(inputs) > 0 {
+		counts, err := s.store.ImportBatch(r.Context(), inputs, mode)
+		if err != nil {
+			writeStorageError(w, err, http.StatusInternalServerError)
+			return
+		}
+		created, updated = counts.Created, counts.Updated
+		skipped += counts.Skipped
 	}
 	if created+updated > 0 {
 		s.publishEvent(Event{Type: "notes.imported"})

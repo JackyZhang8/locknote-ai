@@ -1,6 +1,24 @@
 package store
 
-import "testing"
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+func TestImportBatchCancellationAndDuplicateCounts(t *testing.T) {
+	st := newTestStore(t)
+	inputs := []NoteInput{{Title: "batch-unique", Content: "first"}, {Title: "batch-unique", Content: "second"}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := st.ImportBatch(ctx, inputs, "replace"); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	result, err := st.ImportBatch(context.Background(), inputs, "replace")
+	if err != nil || result.Created != 1 || result.Updated != 1 {
+		t.Fatal(result, err)
+	}
+}
 
 func TestNoopAndContinuousHistory(t *testing.T) {
 	st := newTestStore(t)
