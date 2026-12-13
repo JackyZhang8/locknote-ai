@@ -242,14 +242,15 @@ wails build -skipbindings
 
 版本号统一在根目录 `VERSION` 中维护。只修改该文件；前端构建会自动同步 `wails.json` 中的打包版本，界面、CLI 和 MCP 使用同一版本。手动运行 `wails build` 前先执行 `npm --prefix frontend run build`，发布标签必须与 `VERSION` 一致（本版本为 `v0.1.2`）。
 
-## 许可证
-
-本项目采用 [MIT License](LICENSE)，允许使用、修改和分发，包括商业用途；分发时须保留版权和许可声明。软件按原样提供，不附带担保。
-
-第三方依赖遵循各自的许可证。随应用分发的 Mermaid 及其依赖声明见 [LICENSES.txt](frontend/public/vendor/mermaid/LICENSES.txt)。
-### 稳定性验收
+## 稳定性验收
 
 - `check-db` 和 `repair-indexes` 支持 `-timeout 45m`，默认 30 分钟。先关闭所有实例。中断修复会回滚未提交事务，保留已经完成的备份。
 - 无法流式写盘时，ZIP 下载限制为 128 MiB。没有流接口且响应长度未知时，只能在浏览器生成 Blob 后检查。超大库请优先使用数据库备份。草稿存储失败时请用「导出当前草稿」保存最新编辑。
 - `go test ./internal/store ./internal/api -run '^$' -bench 'Benchmark(DeepPage|AtomicZIPImport|ExportPipeline)$' -benchtime=1x -count=1` 使用临时库；堆采样不包括原生内存和 WebView。
 - macOS 登录桌面运行 `node tests/desktop-soak.cjs /path/to/locknote-ai 3600`。使用独立临时库，等待真实首屏标记，每 5 秒写入和搜索合成笔记，采样主进程 RSS，最后终止测试进程并检查数据库。该测试不涵盖 WebView 子进程、未保存的输入或系统休眠。
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE)，允许使用、修改和分发，包括商业用途；分发时须保留版权和许可声明。软件按原样提供，不附带担保。
+
+第三方依赖遵循各自的许可证。随应用分发的 Mermaid 及其依赖声明见 [LICENSES.txt](frontend/public/vendor/mermaid/LICENSES.txt)。

@@ -34,3 +34,9 @@ test('MSI payload table splits the literal short-name separator',()=>{
  assert.ok(script.includes("[regex]::Escape('|')"));
  assert.ok(!script.includes("-split '|'"));
 });
+test('Windows startup verifies fresh milestones and the disposable database before writes',()=>{
+ const probe=read('tests/windows/startup.ps1');
+ assert.match(probe,/LastWriteTimeUtc -ge \$startedUtc/);
+ assert.match(probe,/PeakWorkingSet64/);
+ assert.ok(probe.indexOf('$system.dbPath')>0 && probe.indexOf('$system.dbPath')<probe.indexOf('save_note'));
+});

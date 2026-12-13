@@ -1,5 +1,6 @@
 function Test-ApplicationStartup($Exe, $DataDir, $LogDir, [switch]$Legacy, [string]$ExpectedNote) {
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $listener.Start(); $port = $listener.LocalEndpoint.Port; $listener.Stop()
+    $startedUtc = [DateTime]::UtcNow
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $process = Start-Process -FilePath $Exe -ArgumentList @('-data', ('"' + $DataDir + '"'), '-addr', "127.0.0.1:$port") -PassThru -RedirectStandardOutput (Join-Path $LogDir 'app.stdout.log') -RedirectStandardError (Join-Path $LogDir 'app.stderr.log')
     try {
@@ -7,7 +8,7 @@ function Test-ApplicationStartup($Exe, $DataDir, $LogDir, [switch]$Legacy, [stri
         while ($watch.Elapsed.TotalSeconds -lt 45) {
             if ($process.HasExited) { throw 'Application exited before workspace readiness' }
             $startup = Join-Path $DataDir 'startup.log'
-            if ((Test-Path $startup) -and (Get-Content $startup -Raw) -match 'frontend.first.interactive') { $ready = $true; break }
+            if ((Test-Path $startup) -and (Get-Item $startup).LastWriteTimeUtc -ge $startedUtc -and (Get-Content $startup -Raw) -match 'frontend\.first\.interactive') { $ready = $true; break }
             if ($Legacy) {
                 try { $null = Invoke-RestMethod "http://127.0.0.1:$port/api/notes?limit=1" -TimeoutSec 2; $ready = $true; break } catch { }
             }
@@ -16,6 +17,10 @@ function Test-ApplicationStartup($Exe, $DataDir, $LogDir, [switch]$Legacy, [stri
         if (-not $ready) { throw 'No frontend.first.interactive milestone; process existence is insufficient' }
         $interactiveMs = $watch.ElapsedMilliseconds
         $base = "http://127.0.0.1:$port"
+        $system = Invoke-RestMethod "$base/api/system" -TimeoutSec 5
+        if (!$system.dbPath -or [IO.Path]::GetFullPath($system.dbPath) -ne [IO.Path]::GetFullPath((Join-Path $DataDir 'locknote.db'))) {
+            throw 'Unexpected database path; refusing to write test data'
+        }
         $notes = Invoke-RestMethod "$base/api/notes?limit=5"
         if ($null -eq $notes.notes) { throw 'Notes API unavailable' }
         if ($ExpectedNote) {
@@ -42,7 +47,8 @@ function Test-ApplicationStartup($Exe, $DataDir, $LogDir, [switch]$Legacy, [stri
         if ($unauthorized.StatusCode -ne 401) { throw 'MCP accepted an invalid token' }
         $created = Invoke-RestMethod "$base/api/notes" -Method Post -ContentType 'application/json' -Body '{"title":"Windows acceptance","content":"Preserve this note","tags":["acceptance"]}'
         if (-not $created.id) { throw 'Note persistence failed' }
-        [ordered]@{elapsedMs=$interactiveMs;readiness=$(if ($Legacy) {'HTTP only; legacy frontend needs manual validation'} else {'frontend.first.interactive'});process=$process.Id;note=$created.id} | ConvertTo-Json | Set-Content (Join-Path $LogDir 'startup-result.json')
+        $process.Refresh()
+        [ordered]@{elapsedMs=$interactiveMs;readiness=$(if ($Legacy) {'HTTP only; legacy frontend needs manual validation'} else {'frontend.first.interactive'});process=$process.Id;note=$created.id;workingSetBytes=$process.WorkingSet64;peakWorkingSetBytes=$process.PeakWorkingSet64} | ConvertTo-Json | Set-Content (Join-Path $LogDir 'startup-result.json')
     } finally {
         if (-not $process.HasExited) { $null = $process.CloseMainWindow(); if (-not $process.WaitForExit(10000)) { $process.Kill(); $process.WaitForExit() } }
         if (Test-Path (Join-Path $DataDir 'startup.log')) { Copy-Item (Join-Path $DataDir 'startup.log') (Join-Path $LogDir 'startup.log') -Force }
