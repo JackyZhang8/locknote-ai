@@ -11,10 +11,25 @@ test('history and plugin settings are absent from eager imports',()=>{
 });
 test('boot readiness waits for deep-linked and initial note data, with statistics deferred',()=>{
  const controller=fs.readFileSync('frontend/src/controller.js','utf8');
- assert.ok(controller.includes('return selectNote(state.notes[0].id'));
  assert.ok(controller.includes('return selectNote(noteId, { boot: true })'));
- assert.ok(controller.includes('boot: opts.boot'));
  assert.ok(controller.includes('if (opts && opts.boot) throw err;'));
- assert.ok(controller.includes('.then(function () { ensureFilled(); })'));
  assert.ok(controller.includes('if (!boot) tasks.push(loadStats())'));
+});
+test('boot list waits for the initial selection and propagates its failure', async () => {
+  const { createNoteList } = await import('../frontend/src/workspace/note-list.js');
+  const { createWorkspaceState, createListRequests } = await import('../frontend/src/workspace/state.js');
+  const state = createWorkspaceState(60);
+  const element = { scrollTop: 0, classList: { toggle() {} }, querySelectorAll: () => [] };
+  const list = createNoteList({
+    state, listRequests: createListRequests(state), $: () => element, document: {},
+    window: { LNListPerformance: require('./runtime-helper.cjs'), LNReactUI: { renderRegion() {} } },
+    tr: text => text, esc: String, clampChars: String, dateLabel: () => '', scopeLabel: () => '', toast() {},
+    api: async () => ({ notes: [{ id: 'first', source: 'web' }], total: 1 }),
+    selectNote: async (id, options) => {
+      assert.equal(id, 'first');
+      assert.deepEqual(options, { read: true, boot: true });
+      throw new Error('selection failed');
+    }
+  });
+  await assert.rejects(list.loadNotes({ boot: true }), /selection failed/);
 });

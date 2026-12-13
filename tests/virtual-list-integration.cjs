@@ -25,7 +25,7 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}, storage) {
     refreshAll = function () { return Promise.resolve(); };
     queueChangeRefresh = function () {};
     window.testApp = {state, selectNote, newNote, flushSave, savedThen, handleChange, refreshChanges, scheduleSave, persistDraft, clearSavedDraft, recoveryDrafts,
-      recoverDraft, loadNotes, connectEvents, disconnectEvents, renderPreview, render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
+      recoverDraft, loadNotes, connectEvents, disconnectEvents, renderPreview, render:renderList, window:renderListWindow};`);
   source += '; startWorkspace();';
   vm.runInNewContext(source,{window, fetch, TextEncoder, AbortController, URLSearchParams, document:{getElementById:element,activeElement:null},...timers,console});
   return {app:window.testApp,rows:element('rows'),element,window};
@@ -309,19 +309,20 @@ test('actual app renders bounded HTML, selected and checked notes after deep scr
   app.render();
   assert.ok((rows.innerHTML.match(/data-id=/g)||[]).length<20);
   const target=20000;
-  rows.scrollTop=app.model().noteTop(target);
+  const model = performanceTools.createModel(app.state.notes);
+  rows.scrollTop=model.noteTop(target);
   app.state.selectedId=String(target);app.state.multi=true;app.state.chosen.add(String(target));
   app.render();
   assert.match(rows.innerHTML,/class="note active"[^>]*data-id="20000"/);
   assert.match(rows.innerHTML,/type="checkbox" tabindex="-1" checked/);
   assert.ok((rows.innerHTML.match(/data-id=/g)||[]).length<20);
-  rows.scrollTop=app.model().total-600;app.window();
+  rows.scrollTop=model.total-600;app.window();
   assert.match(rows.innerHTML,/data-id="29999"/);
   rows.scrollTop=0;app.window();
   assert.match(rows.innerHTML,/data-id="0"/);
   assert.doesNotMatch(rows.innerHTML,/data-id="20000"/);
   app.state.notes=[];app.render();
-  assert.equal(app.model().notes.length,0);
+  assert.doesNotMatch(rows.innerHTML, /data-id=/);
 });
 test('growing the viewport fills new rows immediately and unchanged windows preserve DOM',()=>{
  const {app,rows}=appHarness();
