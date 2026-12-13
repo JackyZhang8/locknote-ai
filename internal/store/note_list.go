@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 	"time"
 
@@ -15,6 +16,10 @@ func (s *Store) ListNotes(f ListFilter) ([]*Note, int, error) {
 }
 
 func (s *Store) ListNotesContext(ctx context.Context, f ListFilter) ([]*Note, int, error) {
+	return s.listNotes(ctx, f, 32<<20)
+}
+
+func (s *Store) listNotes(ctx context.Context, f ListFilter, bodyBudget int) ([]*Note, int, error) {
 	if f.Limit <= 0 {
 		f.Limit = 50
 	}
@@ -111,7 +116,7 @@ func (s *Store) ListNotesContext(ctx context.Context, f ListFilter) ([]*Note, in
 
 	projection := listNoteSelect
 	if f.WithBody {
-		projection = noteSelect
+		projection = listBodySelect
 	}
 	q := projection + clause + " ORDER BY n.pinned DESC, " + order + " LIMIT ? OFFSET ?"
 	args = append(args, f.Limit, f.Offset)
@@ -122,17 +127,20 @@ func (s *Store) ListNotesContext(ctx context.Context, f ListFilter) ([]*Note, in
 	}
 	defer rows.Close()
 
-	notes := []*Note{}
-	ids := []string{}
+	capacity := min(f.Limit, total)
+	notes := make([]*Note, 0, capacity)
+	ids := make([]string, 0, capacity)
 	for rows.Next() {
 		var excerpt sql.NullString
-		var scanner noteScanner = rows
-		if !f.WithBody {
-			scanner = prefixedNoteScanner{rows, &excerpt}
-		}
-		n, err := scanNote(scanner)
+		n, err := scanNote(prefixedNoteScanner{rows, &excerpt})
 		if err != nil {
 			return nil, 0, err
+		}
+		if f.WithBody {
+			bodyBudget -= len(n.Content)
+			if bodyBudget < 0 {
+				return nil, 0, fmt.Errorf("%w：本页笔记正文过大，请减小分页条数或关闭 withBody", ErrResourceLimit)
+			}
 		}
 		if excerpt.Valid {
 			n.Excerpt = excerpt.String

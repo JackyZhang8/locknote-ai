@@ -14,7 +14,9 @@ const noteMetadata = `, COALESCE(n.notebook_id, ''), COALESCE(nb.name, ''),
 FROM notes n LEFT JOIN notebooks nb ON nb.id = n.notebook_id`
 
 const noteSelect = `SELECT n.id, n.title, n.content` + noteMetadata
-const listNoteSelect = `SELECT e.excerpt, n.id, n.title, CASE WHEN e.excerpt IS NULL THEN n.content ELSE '' END` + noteMetadata + ` LEFT JOIN note_excerpts e ON e.note_id=n.id`
+const excerptJoin = ` LEFT JOIN note_excerpts e ON e.note_id=n.id`
+const listNoteSelect = `SELECT e.excerpt, n.id, n.title, CASE WHEN e.excerpt IS NULL THEN n.content ELSE '' END` + noteMetadata + excerptJoin
+const listBodySelect = `SELECT e.excerpt, n.id, n.title, n.content` + noteMetadata + excerptJoin
 
 // GetNote loads one note (including soft-deleted ones) with tags.
 func (s *Store) GetNote(id string) (*Note, error) {

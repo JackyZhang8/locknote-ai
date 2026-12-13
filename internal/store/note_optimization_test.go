@@ -6,6 +6,26 @@ import (
 	"testing"
 )
 
+func TestListBodyBudgetRejectsWholePageWithoutTruncation(t *testing.T) {
+	st := newCleanV3Store(t)
+	for _, title := range []string{"first", "second"} {
+		if _, err := st.CreateNote(NoteInput{Title: title, Content: "笔记"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	filter := ListFilter{WithBody: true}
+	if notes, _, err := st.listNotes(ctx, filter, 11); !errors.Is(err, ErrResourceLimit) || notes != nil {
+		t.Fatalf("notes=%v err=%v", notes, err)
+	}
+	if notes, total, err := st.listNotes(ctx, filter, 12); err != nil || len(notes) != 2 || total != 2 {
+		t.Fatal(notes, total, err)
+	}
+	if notes, _, err := st.listNotes(ctx, ListFilter{}, 0); err != nil || len(notes) != 2 || notes[0].Content != "" {
+		t.Fatal(notes, err)
+	}
+}
+
 func TestImportBatchCancellationAndDuplicateCounts(t *testing.T) {
 	st := newTestStore(t)
 	inputs := []NoteInput{{Title: "batch-unique", Content: "first"}, {Title: "batch-unique", Content: "second"}}
