@@ -1,5 +1,6 @@
 import { DEFAULT_PREFS, createWorkspaceState, createListRequests } from './workspace/state.js';
 import { createLibraryTransfers } from './workspace/library-transfers.js';
+import { createLifecycle } from './workspace/lifecycle.js';
 import { createEditorControls } from './workspace/editor-controls.js';
 import { createMcpDrawer } from './workspace/mcp-drawer.js';
 import { createContextMenu } from './workspace/context-menu.js';
@@ -82,6 +83,10 @@ export function startWorkspace() {
     el.classList.add('show');
     clearTimeout(el._t);
     el._t = setTimeout(function () { el.classList.remove('show'); }, opts && opts.ms ? opts.ms : 2600);
+    return () => {
+      releaseEditor();
+      releaseViewport();
+    };
   }
 
   /* ------------------------------------------------------------ progress */
@@ -375,18 +380,10 @@ export function startWorkspace() {
 
     document.addEventListener('keydown', handleShortcut);
 
-    if (window.runtime && window.runtime.EventsOn) {
-      window.runtime.EventsOn('locknote:before-close', function () {
-        savedThen(function () { return Promise.resolve(discardSessionDraft()).then(function () { pluginEvent('workspace:closing', {}); window.runtime.EventsEmit('locknote:close-ready'); }); });
-      });
-    }
-    window.addEventListener('beforeunload', function (event) {
-      if (hasUnsaved() || writes.saving) { event.preventDefault(); event.returnValue = ''; }
-    });
     $('search').addEventListener('focus', function () { state.searchActive = true; renderLibrary(); });
     bindNoteList();
 
-    window.LNWindowControls.observeViewport($('rows'), function () {
+    const releaseViewport = window.LNWindowControls.observeViewport($('rows'), function () {
       renderListWindow();
       syncEditorScrollbar();
     });
@@ -396,7 +393,7 @@ export function startWorkspace() {
     $('newNote').addEventListener('click', newNote);
     $('emptyNew').addEventListener('click', newNote);
 
-    bindEditorControls();
+    const releaseEditor = bindEditorControls();
 
     $('pinNote').addEventListener('click', togglePin);
     $('deleteNote').addEventListener('click', function () {
@@ -565,6 +562,11 @@ export function startWorkspace() {
 
   /* ----------------------------------------------------------------- init */
 
+  const lifecycle = createLifecycle({
+    window, writes, bind, refreshLanguage, hasUnsaved, savedThen, discardSessionDraft,
+    pluginEvent, connectEvents, disconnectEvents, handleChange
+  });
+
   function init() {
     // 仅 macOS 桌面为交通灯预留顶部空间；Windows/Linux 和浏览器不占位。
     window.LNWindowControls.syncDesktopLayout();
@@ -573,8 +575,7 @@ export function startWorkspace() {
     bootStep(8, tr('正在读取偏好设置…'));
     loadSettings(true).then(function () {
       i18n.apply(document);
-      window.addEventListener('ln:language', refreshLanguage);
-      bind();
+      lifecycle.start();
       if (window.runtime && window.runtime.EventsEmit) {
         window.runtime.EventsEmit('locknote:frontend-ready');
       }
@@ -590,13 +591,7 @@ export function startWorkspace() {
       // 懒加载后首屏只有前几十篇，不能再靠「是否已在列表里」判断深链是否存在。
       if (noteId) return selectNote(noteId, { boot: true });
     }).then(function () {
-      connectEvents();
-      window.addEventListener('pagehide', disconnectEvents);
-      window.addEventListener('pageshow', function (event) {
-        if (!event.persisted) return;
-        connectEvents();
-        handleChange({type:'library.changed'});
-      });
+      lifecycle.ready();
       finishBoot();
       showRecovery(true);
       requestAnimationFrame(function () { window.LNStartup && window.LNStartup.mark('frontend.first.interactive'); });

@@ -29,17 +29,41 @@ test('double-click titlebar toggles native maximize only on blank titlebar',()=>
  delete window.runtime;
  listener({target:target(true,false),preventDefault(){}}); assert.equal(calls,1);
 });
+test('workspace resumes once from the page cache and releases desktop resources on final exit', async () => {
+  const { createLifecycle } = await import('../frontend/src/workspace/lifecycle.js');
+  const window = new EventTarget();
+  const calls = [];
+  window.runtime = { EventsOn: () => () => calls.push('unsubscribe') };
+  const lifecycle = createLifecycle({
+    window, writes: {}, refreshLanguage() {}, hasUnsaved: () => false,
+    bind: () => { calls.push('bind'); return () => calls.push('dispose'); },
+    connectEvents: () => calls.push('connect'), disconnectEvents: () => calls.push('disconnect'),
+    handleChange: event => calls.push(event.type)
+  });
+  const send = (name, persisted) => window.dispatchEvent(Object.assign(new Event(name), { persisted }));
+  lifecycle.start();
+  lifecycle.start();
+  lifecycle.ready();
+  send('pagehide', true);
+  send('pageshow', true);
+  send('pageshow', true);
+  send('pagehide', false);
+  send('pageshow', true);
+  assert.deepEqual(calls, ['bind', 'connect', 'disconnect', 'connect', 'library.changed', 'disconnect', 'unsubscribe', 'dispose']);
+});
 test('viewport resize updates visible content synchronously without an extra animation frame',()=>{
- const handlers={};let observe,updates=0;
+ const handlers={};let observe,updates=0,disconnected=false;
  const window={
   addEventListener(name,fn){handlers[name]=fn},
-  ResizeObserver:class {constructor(fn){observe=fn} observe(node){assert.equal(node.id,'rows')}},
+  removeEventListener(name,fn){assert.equal(handlers[name],fn);delete handlers[name]},
+  ResizeObserver:class {constructor(fn){observe=fn} observe(node){assert.equal(node.id,'rows')} disconnect(){disconnected=true}},
   requestAnimationFrame(){assert.fail('resize must not wait for another frame')}
  };
  const context={window,document:{addEventListener(){}}};
  vm.runInNewContext(fs.readFileSync('frontend/src/runtime/window-controls.js','utf8'),context);
  assert.equal(typeof window.LNWindowControls?.observeViewport,'function');
- window.LNWindowControls.observeViewport({id:'rows'},()=>updates++);
+ const release=window.LNWindowControls.observeViewport({id:'rows'},()=>updates++);
  handlers.resize();assert.equal(updates,1);
  observe();assert.equal(updates,2);
+ release();assert.equal(disconnected,true);assert.equal(handlers.resize,undefined);
 });

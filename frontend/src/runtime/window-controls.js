@@ -17,6 +17,10 @@
         var observer = new window.ResizeObserver(sync);
         observer.observe(element);
       }
+      return function () {
+        window.removeEventListener('resize', sync);
+        if (observer) observer.disconnect();
+      };
     }
   };
 

@@ -10,15 +10,17 @@ export function createWorkspaceEvents({
   var pendingPluginChanges = new Map();
   var refreshRetry = null;
   var retryDelay = 1000;
+  let paused = false;
   var queueChangeRefresh = window.LNListPerformance.createQueue(refreshChanges);
   function retryChangesLater() {
-    if (refreshRetry !== null) return;
+    if (paused || refreshRetry !== null) return;
     refreshRetry = setTimeout(function () {
       refreshRetry = null;
       queueChangeRefresh();
     }, retryDelay);
   }
   function refreshChanges() {
+    if (paused) return Promise.resolve();
     // Preserve notifications while typing; retry after the save has settled.
     if (state.saveTimer || writes.saving || hasUnsaved()) {
       retryChangesLater();
@@ -87,6 +89,7 @@ export function createWorkspaceEvents({
 
   var stopEvents = null;
   function disconnectEvents() {
+    paused = true;
     if (stopEvents) stopEvents();
     stopEvents = null;
     clearTimeout(refreshRetry);
@@ -95,6 +98,7 @@ export function createWorkspaceEvents({
   }
 
   function connectEvents() {
+    paused = false;
     if (stopEvents) return;
     if (window.runtime && window.runtime.EventsOn) {
       $('mcpStatus').classList.remove('offline');
