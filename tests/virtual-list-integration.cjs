@@ -23,7 +23,7 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}) {
     closeForm = function () {};
     refreshAll = function () { return Promise.resolve(); };
     window.testApp = {state, selectNote, newNote, flushSave, savedThen, handleChange, refreshChanges, scheduleSave,
-      loadNotes, loadMeta, loadStats, renderPreview, render:renderList, window:renderListWindow};`);
+      loadNotes, loadMeta, loadStats, renderPreview, applyMode, updateWordCount, render:renderList, window:renderListWindow};`);
   source += '; startWorkspace();';
   vm.runInNewContext(source,{window, fetch, TextEncoder, AbortController, URLSearchParams, document:{getElementById:element,activeElement:null},...timers,console});
   return {app:window.testApp,rows:element('rows'),element,window};
@@ -277,6 +277,25 @@ test('SSE ready reconciles missed changes once after repeated connection errors'
   events.disconnectEvents();
   stream.onerror(); stream.ready();
   assert.equal(queued, 1);
+});
+test('preview size checks use UTF-8 bytes including pairs and unpaired surrogates', async () => {
+  const {exceedsPreviewLimit} = await import('../frontend/src/workspace/editor.js');
+  for (const text of ['ASCII', '中文', 'é', 'a😀b', '\ud800', '\udc00']) {
+    const bytes = Buffer.byteLength(text);
+    assert.equal(exceedsPreviewLimit(text, bytes), false);
+    assert.equal(exceedsPreviewLimit(text, bytes - 1), true);
+  }
+});
+test('preview and character count use unsaved editor text', () => {
+  const {app, element, window} = appHarness();
+  app.state.note = {content:'old'};
+  app.state.preview = true;
+  window.requestAnimationFrame = () => 1;
+  element('docBody').value = '字 '.repeat(280000);
+  app.applyMode();
+  app.updateWordCount();
+  assert.equal(element('preview').innerHTML, '<pre>' + element('docBody').value + '</pre>');
+  assert.match(element('wordCount').textContent, /^280000 /);
 });
 test('large preview bypasses Markdown and escapes HTML', () => {
   const {app, element} = appHarness();

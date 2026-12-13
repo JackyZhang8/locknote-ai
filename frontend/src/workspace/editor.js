@@ -1,3 +1,16 @@
+export function exceedsPreviewLimit(content, limit) {
+  if (content.length > limit) return true;
+  if (content.length * 3 <= limit) return false;
+  let bytes = 0;
+  for (let index = 0; index < content.length; index++) {
+    const point = content.codePointAt(index);
+    bytes += point < 128 ? 1 : point < 2048 ? 2 : point < 65536 ? 3 : 4;
+    if (bytes > limit) return true;
+    if (point >= 65536) index++;
+  }
+  return false;
+}
+
 export function createEditor({
   state, $, tr, icon, esc, md, scopeLabel, dateLabel, renderNoteTags, pluginEvent, currentPluginNote
 }) {
@@ -49,16 +62,13 @@ export function createEditor({
 
     applyMode();
     autosize($('docTitle'));
-    autosize($('docBody'));
-    queueEditorScrollbarSync();
     updateWordCount();
     $('saveState').textContent = readOnly ? tr('回收站内只读') : (state.note ? tr('已保存 · ') + dateLabel(n.updatedAt) : '');
     pluginEvent('note:selection', currentPluginNote());
   }
 
   function renderPreview(content) {
-    const limit = 1 << 20;
-    if (content.length > limit || (content.length > limit / 3 && new TextEncoder().encode(content).length > limit)) {
+    if (exceedsPreviewLimit(content, 1 << 20)) {
       window.LNReactUI.renderRegion($('preview'), '<pre>' + esc(content) + '</pre>');
       return;
     }
@@ -74,7 +84,7 @@ export function createEditor({
     $('preview').classList.toggle('hidden', !preview);
     $('formatbar').classList.toggle('previewing', preview);
     if (preview && state.note) {
-      renderPreview(state.note.content || '');
+      renderPreview($('docBody').value);
     } else {
       // 从预览切回编辑时，输入框刚恢复可见，需要按真实宽度重新计算高度。
       autosize($('docBody'));
@@ -122,8 +132,11 @@ export function createEditor({
   }
 
   function updateWordCount() {
-    var text = (state.note && state.note.content) || '';
-    var chars = text.replace(/\s/g, '').length;
+    const text = state.note ? $('docBody').value : '';
+    let chars = text.length;
+    const whitespace = /\s+/g;
+    let match;
+    while ((match = whitespace.exec(text))) chars -= match[0].length;
     var mode = state.scope === 'trash' ? tr('回收站内只读') : state.preview ? tr('阅读模式') : tr('编辑模式');
     $('wordCount').textContent = chars + tr(' 字 · ') + mode;
   }
