@@ -189,7 +189,7 @@ export function startWorkspace() {
     api, selectNote, window, document, toast: message => toast(message), renderEditor: () => renderEditor()
   });
 
-  function refreshAll(opts) {
+  async function refreshAll(opts) {
     opts = opts || {};
     var boot = !!opts.boot;
     if (boot) bootStep(36, tr('正在加载分类与标签…'));
@@ -198,7 +198,7 @@ export function startWorkspace() {
       loadNotes(opts).then(function () { if (boot) bootStep(76, tr('笔记已加载')); })
     ];
     if (!boot) tasks.push(loadStats());
-    return Promise.all(tasks);
+    await Promise.all(tasks);
   }
 
   /* ------------------------------------------------------------- library */
@@ -248,7 +248,7 @@ export function startWorkspace() {
   });
 
   let { renderNoteTags, closeTagPicker, bindNoteTags } = createNoteTags({
-    state, $, tr, esc, window, document, api, flushSave, renderList, loadMeta, toast
+    state, $, tr, esc, window, document, api, flushSave, renderList, loadMeta, reportActionError
   });
 
   let { renderEditor, renderPreview, applyMode, autosize, syncEditorScrollbar,
@@ -279,7 +279,7 @@ export function startWorkspace() {
 
   const { newNote, discardSessionDraft, deleteOrRestore, togglePin, setNotePinned, moveNote,
     confirmDeleteNotes, hardDeleteNote, bindBatchActions } = createNoteActions({
-    state, writes, window, $, tr, api, hasUnsaved, savedThen, loadMeta, loadStats, metaChanged,
+    state, writes, window, $, tr, api, hasUnsaved, savedThen, loadMeta, loadStats, metaChanged, reportActionError,
     nextSelection: () => ++selectionToken, selectionVersion: () => selectionToken,
     closeSettings: () => closeSettings(), renderEditor: () => renderEditor(), renderList,
     refreshAll: options => refreshAll(options), toast: (...args) => toast(...args),

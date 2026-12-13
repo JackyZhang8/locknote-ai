@@ -1,7 +1,7 @@
 export function createNoteActions({
   state, writes, window, $, tr, api, toast, hasUnsaved, savedThen, nextSelection, selectionVersion,
   closeSettings, renderEditor, renderList, loadMeta, loadStats, refreshAll, metaChanged,
-  openForm, closeForm, closeCtxMenu
+  openForm, closeForm, closeCtxMenu, reportActionError
 }) {
   var sessionDrafts = new Set();
   function discardSessionDraft(exceptId) {
@@ -10,7 +10,11 @@ export function createNoteActions({
     if (window.LNHasPendingNoteChange && window.LNHasPendingNoteChange(note.id)) return;
     sessionDrafts.delete(note.id);
     if (note.title === '未命名笔记' && !note.content.trim() && !(note.tags || []).length && !note.pinned && note.version === 1) {
-      return api('/notes/' + note.id + '/discard-placeholder', { method:'POST' }).then(function () { state.notes = state.notes.filter(function (item) { return item.id !== note.id; }); renderList(); loadMeta(); loadStats(); }).catch(function () {});
+      return api('/notes/' + note.id + '/discard-placeholder', { method: 'POST' }).then(async () => {
+        state.notes = state.notes.filter(item => item.id !== note.id);
+        renderList();
+        await Promise.all([loadMeta(), loadStats()]);
+      }).catch(reportActionError);
     }
   }
 

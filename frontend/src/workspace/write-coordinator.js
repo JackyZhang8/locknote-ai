@@ -1,11 +1,15 @@
 export function createWriteCoordinator({
   writes, performSave, hasUnsaved, toast, tr
 }) {
-  function flushSave() {
+  async function flushSave() {
     if (writes.history) return writes.history.then(flushSave, flushSave);
-    if (writes.saving) return writes.saving.then(function () { return flushSave(); });
-    writes.saving = performSave().then(function () { writes.saving = null; }, function (err) { writes.saving = null; throw err; });
-    return writes.saving;
+    if (writes.saving) return writes.saving.then(flushSave);
+    try {
+      writes.saving = performSave();
+      await writes.saving;
+    } finally {
+      writes.saving = null;
+    }
   }
   function reportActionError(err) {
     if (err && err.saveReported) return;
@@ -20,9 +24,13 @@ export function createWriteCoordinator({
     }
   }
 
-  function runHistoryWrite(operation) {
-    writes.history = operation().finally(() => { writes.history = null; });
-    return writes.history;
+  async function runHistoryWrite(operation) {
+    try {
+      writes.history = operation();
+      return await writes.history;
+    } finally {
+      writes.history = null;
+    }
   }
 
   return { flushSave, savedThen, reportActionError, runHistoryWrite };

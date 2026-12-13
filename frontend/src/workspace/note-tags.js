@@ -1,5 +1,5 @@
 export function createNoteTags({
-  state, $, tr, esc, window, document, api, flushSave, renderList, loadMeta, toast
+  state, $, tr, esc, window, document, api, flushSave, renderList, loadMeta, reportActionError
 }) {
   var savingNoteTags = false;
 
@@ -52,7 +52,7 @@ export function createNoteTags({
     savingNoteTags = true;
     renderNoteTags();
     // Flush pending text before changing metadata; never replace the editor DOM.
-    flushSave().then(function () {
+    return flushSave().then(function () {
       return api('/notes/' + note.id, { method: 'PATCH', body: { tags: tags, expectedVersion: note.version } });
     }).then(function (updated) {
       if (state.note && state.note.id === note.id && state.note.version < updated.version) {
@@ -65,7 +65,7 @@ export function createNoteTags({
       $('noteTagSearch').value = '';
       renderList();
       return loadMeta();
-    }).catch(function (err) { toast(err.message); }).then(function () {
+    }).catch(reportActionError).finally(function () {
       savingNoteTags = false;
       renderNoteTags();
     });

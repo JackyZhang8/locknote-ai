@@ -95,6 +95,27 @@ test('search navigation stays selected through rerenders and switches back on no
  assert.equal(element('notesNav').classList.contains('active'),true);
 });
 
+test('write failures release the queue and reported errors do not produce duplicate notices', async () => {
+  const { createWriteCoordinator } = await import('../frontend/src/workspace/write-coordinator.js');
+  const writes = {};
+  const notices = [];
+  let failure = new Error('sync failure');
+  const coordinator = createWriteCoordinator({
+    writes, tr: String, toast: message => notices.push(message), hasUnsaved: () => false,
+    performSave() { if (failure) throw failure; return Promise.resolve(); }
+  });
+  await assert.rejects(coordinator.flushSave(), /sync failure/);
+  assert.equal(writes.saving, null);
+  await assert.rejects(coordinator.runHistoryWrite(() => { throw failure; }), /sync failure/);
+  assert.equal(writes.history, null);
+  await coordinator.savedThen(assert.fail);
+  failure.saveReported = true;
+  await coordinator.savedThen(assert.fail);
+  assert.deepEqual(notices, ['sync failure']);
+  failure = null;
+  assert.equal(await coordinator.savedThen(() => 'done'), 'done');
+});
+
 async function historyHarness() {
   const { createHistory } = await import('../frontend/src/workspace/history.js');
   const { createWriteCoordinator } = await import('../frontend/src/workspace/write-coordinator.js');
