@@ -87,6 +87,7 @@
     '已取消导出': 'Export cancelled',
     '导出失败 {0}': 'Export failed ({0})',
     '导出失败': 'Export failed',
+    '备份文件不完整，请重新导出': 'Incomplete backup. Export again.',
 
     '更换': 'Replace',
     '重置': 'Reset',

@@ -1,3 +1,5 @@
+import { readBackup } from './backup-stream.js';
+
 export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSettingsInfo }) {
   function formatBytes(n) {
     if (n < 1024) return n + ' B';
@@ -58,13 +60,14 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
       var disposition = res.headers.get('Content-Disposition') || '';
       var match = /filename="?([^";]+)"?/.exec(disposition);
       var filename = match ? match[1] : 'locknote-ai-backup.zip';
-      var total = Number(res.headers.get('Content-Length')) || 0;
+      var total = res.headers.get('Content-Encoding') ? 0 : Number(res.headers.get('Content-Length')) || 0;
       var noteCount = Number(res.headers.get('X-Export-Notes')) || 0;
       clearInterval(ticker);
       track.classList.remove('pending');
       if (noteCount) stage.textContent = fmt('正在打包 {0} 篇笔记…', noteCount);
 
       function finishBlob(blob) {
+        if (cancelled) return;
         progress(100, blob.size, tr('打包完成，正在保存…'));
         bar.classList.add('done');
         var url = URL.createObjectURL(blob);
@@ -79,32 +82,13 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
         setTimeout(close, 900);
       }
 
-      if (!res.body || !res.body.getReader) {
-        return res.blob().then(finishBlob);
-      }
-      var reader = res.body.getReader();
-      var chunks = [];
-      var received = 0;
-      function pump() {
-        return reader.read().then(function (part) {
-          if (cancelled) return;
-          if (part.done) {
-            finishBlob(new Blob(chunks, { type: 'application/zip' }));
-            return;
-          }
-          chunks.push(part.value);
-          received += part.value.length;
-          // 服务端流式压缩没有 Content-Length 时用平滑曲线逼近，绝不提前到 100%。
-          var value = total
-            ? 8 + 87 * received / total
-            : 8 + 84 * (1 - Math.exp(-received / (3 * 1024 * 1024)));
-          progress(Math.min(95, value), received, tr('正在生成备份文件…'));
-          return pump();
-        });
-      }
-      return pump();
+      return readBackup(res, total, function (received) {
+        var value = total ? 8 + 87 * received / total
+          : 8 + 84 * (1 - Math.exp(-received / (3 * 1024 * 1024)));
+        progress(Math.min(95, value), received, tr('正在生成备份文件…'));
+      }, tr('备份文件不完整，请重新导出')).then(finishBlob);
     }).catch(function (err) {
-      if (cancelled || (err && err.name === 'AbortError')) return;
+      if (cancelled) return;
       close();
       toast(err.message || tr('导出失败'));
     });

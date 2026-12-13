@@ -796,3 +796,15 @@ test('growing the viewport fills new rows immediately and unchanged windows pres
  rows.clientHeight=300;app.window();
  assert.equal((rows.innerHTML.match(/data-id=/g)||[]).length,initialCount);
 });
+test('backup reader checks the Go ZIP footer and releases the stream', async () => {
+  const {readBackup} = await import('../frontend/src/workspace/backup-stream.js');
+  const bytes = Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(26), Buffer.from('PK\x01\x02'), Buffer.alloc(42),
+    Buffer.from('504b050600000000010001002e0000001e0000000000', 'hex')]);
+  for (const [body, length] of [[bytes.subarray(0,-1), 0], [bytes, bytes.length+1], [bytes, 0]]) {
+    const response = new Response(body);
+    const result = readBackup(response, length, () => {}, 'incomplete');
+    if (body === bytes && !length) assert.equal((await result).size, bytes.length);
+    else await assert.rejects(result, /incomplete/);
+    assert.equal(response.body.locked, false);
+  }
+});
