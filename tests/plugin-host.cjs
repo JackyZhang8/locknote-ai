@@ -38,21 +38,20 @@ test('plugin save retries keep their original version and never fall back to ord
  assert.deepEqual(requests.map(request=>request.id),['test.plugin','test.plugin']);
 });
 
-test('local and desktop note notifications are delivered once in either order',()=>{
- const events=[];
- const window={LNListPerformance:require('./runtime-helper.cjs'),LNI18N:{tr:x=>x},dispatchEvent:event=>events.push(event.detail)};
- let src=workspaceSource().replace('  init();','  window.review={pluginEvent};');
- vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:()=>({})},setTimeout:()=>0,clearTimeout,console,URLSearchParams,CustomEvent:class{constructor(type,options){this.detail=options.detail}}});
- const emit=payload=>window.review.pluginEvent('note:change',payload);
- for(const first of ['local','desktop']){
-   const id=first;
-   const local={type:'note.updated',note:{id,version:2},source:'plugin:test.plugin',pluginId:'test.plugin'};
-   const desktop={type:'note.updated',noteId:id,version:2,source:'plugin:test.plugin'};
-   emit(first==='local'?local:desktop);emit(first==='local'?desktop:local);
-   emit({...desktop,version:3});
-   emit({...desktop,type:'note.deleted',version:3});
- }
- assert.equal(events.length,6);
+test('local and desktop note notifications are delivered once in either order', async () => {
+  const { createPluginHost } = await import('../frontend/src/workspace/plugin-host.js');
+  const events = [];
+  const { pluginEvent } = createPluginHost({ window: { dispatchEvent: event => events.push(event.detail) } });
+  const emit = payload => pluginEvent('note:change', payload);
+  for (const first of ['local', 'desktop']) {
+    const local = { type: 'note.updated', note: { id: first, version: 2 }, source: 'plugin:test.plugin', pluginId: 'test.plugin' };
+    const desktop = { type: 'note.updated', noteId: first, version: 2, source: 'plugin:test.plugin' };
+    emit(first === 'local' ? local : desktop);
+    emit(first === 'local' ? desktop : local);
+    emit({ ...desktop, version: 3 });
+    emit({ ...desktop, type: 'note.deleted', version: 3 });
+  }
+  assert.equal(events.length, 6);
 });
 
 test('desktop change reaches plugins after the selected note buffer refreshes',async()=>{
