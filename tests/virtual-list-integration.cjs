@@ -552,16 +552,19 @@ test('only the final click loads a note after a pending save', async () => {
   assert.deepEqual(reads, ['/api/notes/last']);
   assert.equal(app.state.selectedId, 'last');
 });
-test('write timeout retains the local buffer and does not replay the request', async () => {
+test('write timeout survives restart and recovery preserves the competing version', async () => {
   const timers = new Map();
+  const storage = draftStorage();
   let calls = 0;
-  const { app, element } = appHarness((url, { signal }) => new Promise((resolve, reject) => {
+  const { app, element, window } = appHarness((url, { signal }) => new Promise((resolve, reject) => {
     calls++;
     signal.addEventListener('abort', () => reject(signal.reason));
   }), {
     setTimeout(callback, delay) { timers.set(callback, delay); return callback; },
     clearTimeout(callback) { timers.delete(callback); }
   });
+  window.localStorage = storage;
+  app.state.system = {dbPath:'timeout-library'};
   app.state.note = { id: 'original', title: '', content: '', version: 1 };
   element('docBody').value = 'keep this';
   const pending = app.flushSave();
@@ -571,6 +574,28 @@ test('write timeout retains the local buffer and does not replay the request', a
   assert.equal(calls, 1);
   assert.equal(app.state.savePhase, 'failed');
   assert.equal(element('docBody').value, 'keep this');
+  const remote = {id:'original', version:2, content:'other window'};
+  const restarted = await draftHarness(storage, async (path, {method, body}) => {
+    if (method === 'PATCH') {
+      assert.equal(path, '/notes/original?checkpoint=true');
+      assert.equal(body.expectedVersion, 1);
+      throw Object.assign(new Error('changed'), {status:409});
+    }
+    assert.equal(method, 'POST');
+    assert.equal(path, '/notes');
+    return {...body, id:'recovered', version:1};
+  });
+  restarted.app.state.system = app.state.system;
+  restarted.app.state.note = remote;
+  restarted.element('docBody').value = remote.content;
+  const [draft] = restarted.app.recoveryDrafts();
+  assert.equal(draft.content, 'keep this');
+  await assert.rejects(restarted.app.recoverDraft(draft, 'restore'), {status:409});
+  assert.equal(storage.length, 1);
+  const copy = await restarted.app.recoverDraft(draft, 'copy');
+  assert.equal(copy.content, 'keep this');
+  assert.equal(restarted.app.state.note.content, 'other window');
+  assert.equal(storage.length, 0);
 });
 test('disconnect invalidates old desktop callbacks and pending detail responses', async () => {
   const { createWorkspaceEvents } = await import('../frontend/src/workspace/events.js');

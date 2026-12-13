@@ -11,6 +11,39 @@ import (
 	"locknote-mcp/internal/store"
 )
 
+func TestLostSaveResponseAndStaleMetadataDoNotReplayWrites(t *testing.T) {
+	server := settingsServer(t)
+	note, err := server.store.CreateNote(store.NoteInput{Title: "shared", Content: "old", Notebook: "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := server.hub.subscribe()
+	defer server.hub.unsubscribe(events)
+	handler := server.Handler()
+	path := "/api/notes/" + note.ID
+	request := func(method, body string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(method, path, strings.NewReader(body)))
+		if response.Code != status {
+			t.Fatalf("%s: expected %d, got %d: %s", method, status, response.Code, response.Body)
+		}
+		return response
+	}
+	save := `{"content":"committed","expectedVersion":1}`
+	request("PATCH", save, 200)
+	request("PATCH", save, 409)
+	request("PATCH", `{"pinned":true,"expectedVersion":1}`, 409)
+	request("PATCH", `{"notebookId":"","expectedVersion":1}`, 409)
+	var current store.Note
+	if err := json.Unmarshal(request("GET", "", 200).Body.Bytes(), &current); err != nil {
+		t.Fatal(err)
+	}
+	if current.Version != 2 || current.Content != "committed" || current.Pinned || current.NotebookID != note.NotebookID || len(events) != 1 {
+		t.Fatalf("current=%+v notifications=%d", current, len(events))
+	}
+}
+
 func TestRESTAndMCPShareVersionAndNotificationContract(t *testing.T) {
 	server := settingsServer(t)
 	server.mcp = mcp.NewServer(server.store, "test", "")
