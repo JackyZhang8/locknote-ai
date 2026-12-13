@@ -40,6 +40,37 @@ func TestImportBatchCancellationAndDuplicateCounts(t *testing.T) {
 	}
 }
 
+func TestHistoryKeepsRecoveryPointAcrossClockAndWriterChanges(t *testing.T) {
+	for _, source := range []string{"web", "mcp"} {
+		t.Run(source, func(t *testing.T) {
+			st := newTestStore(t)
+			note, err := st.CreateNote(NoteInput{Title: "history", Content: "original"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			intermediate, latest := "keep this", "latest"
+			if _, err := st.UpdateNote(note.ID, NotePatch{Content: &intermediate, Source: source}); err != nil {
+				t.Fatal(err)
+			}
+			if source == "web" {
+				if _, err := st.db.Exec(`UPDATE note_revisions SET created_at='2099-01-01T00:00:00Z' WHERE note_id=?`, note.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := st.UpdateNote(note.ID, NotePatch{Content: &latest, Source: "web"}); err != nil {
+				t.Fatal(err)
+			}
+			revisions, err := st.Revisions(note.ID, 20)
+			if err != nil || len(revisions) != 2 || revisions[0].Version != 2 {
+				t.Fatalf("revisions=%+v err=%v", revisions, err)
+			}
+			if _, body, err := st.GetRevision(revisions[0].ID); err != nil || body != intermediate {
+				t.Fatal(body, err)
+			}
+		})
+	}
+}
+
 func TestNoopAndContinuousHistory(t *testing.T) {
 	st := newTestStore(t)
 	n, err := st.CreateNote(NoteInput{Title: "Draft", Content: "A"})

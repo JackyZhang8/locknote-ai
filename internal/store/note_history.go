@@ -21,18 +21,21 @@ type Revision struct {
 
 func recordPreviousRevision(tx *sql.Tx, cur *Note, patch NotePatch, source, now string) error {
 	id := cur.ID
-	var previousTitle, previousBody, previousTime, previousSource string
-	historyErr := tx.QueryRow(`SELECT title,content,created_at,source FROM note_revisions WHERE note_id=? ORDER BY version DESC, created_at DESC, id DESC LIMIT 1`, id).Scan(&previousTitle, &previousBody, &previousTime, &previousSource)
+	var previousID, previousTime, previousSource string
+	historyErr := tx.QueryRow(`SELECT id,created_at,source FROM note_revisions WHERE note_id=? ORDER BY version DESC, created_at DESC, id DESC LIMIT 1`, id).Scan(&previousID, &previousTime, &previousSource)
 	if historyErr != nil && historyErr != sql.ErrNoRows {
 		return historyErr
 	}
-	duplicate := historyErr == nil && previousTitle == cur.Title && previousBody == cur.Content
-	coalesce := historyErr == nil && patch.Source == "web" && previousSource == "web" && time.Since(parseTime(previousTime)) < 30*time.Second
-	if !duplicate && (!coalesce || patch.ForceRevision) {
+	elapsed := parseTime(now).Sub(parseTime(previousTime))
+	coalesce := historyErr == nil && !patch.ForceRevision && patch.Source == "web" && cur.Source == "web" &&
+		previousSource == "web" && elapsed >= 0 && elapsed < 30*time.Second
+	if !coalesce {
 		if _, err := tx.Exec(
 			`INSERT INTO note_revisions (id, note_id, title, content, source, version, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			NewID("rev"), id, cur.Title, cur.Content, source, cur.Version, now,
+			 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE NOT EXISTS (
+			   SELECT 1 FROM note_revisions WHERE id=?8 AND note_id=?2 AND title=?3 AND content=?4
+			 )`,
+			NewID("rev"), id, cur.Title, cur.Content, source, cur.Version, now, previousID,
 		); err != nil {
 			return err
 		}
