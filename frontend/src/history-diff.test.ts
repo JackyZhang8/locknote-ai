@@ -2,6 +2,26 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { compare, inlineDiff, foldRows } from './history/diff.js'
 import { offsetsFor, rowAt, captureAnchor, restoreAnchor } from './history/layout.js'
+import { HistoryCache, comparisonWeight } from './history/cache.js'
+
+test('history cache enforces both weight and entry limits in access order', () => {
+  const cache = new HistoryCache<string>(2, 6, value => value.length)
+  cache.set('a', 'aa')
+  cache.set('b', 'bb')
+  assert.equal(cache.get('a'), 'aa')
+  cache.set('c', 'c')
+  assert.equal(cache.get('b'), undefined)
+  cache.set('d', 'dddddd')
+  assert.equal(cache.get('a'), undefined)
+  assert.equal(cache.get('c'), undefined)
+  cache.set('large', '1234567')
+  assert.equal(cache.get('large'), undefined)
+  assert.equal(cache.get('d'), 'dddddd')
+  cache.set('d', 'd')
+  cache.set('e', 'eeeee')
+  assert.equal(cache.get('d'), 'd')
+  assert.equal(comparisonWeight(compare('x'.repeat(10000), 'y'.repeat(10000))) >= 40000, true)
+})
 test('aligned panes share offsets after wrapping and map exact row boundaries',()=>{
  const offsets=offsetsFor([1,2,3],new Map([[2,120]]));assert.deepEqual(offsets,[0,28,148,176]);assert.equal(rowAt(offsets,28),1);assert.equal(rowAt(offsets,147),1);assert.equal(rowAt(offsets,148),2)
  const many=offsetsFor(Array.from({length:100000},(_,i)=>i),new Map());assert.equal(rowAt(many,280000),10000)

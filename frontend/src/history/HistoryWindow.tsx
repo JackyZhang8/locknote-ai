@@ -5,6 +5,7 @@ import { ComparePanes } from './ComparePanes'
 import { t } from '../plugins/ui-text'
 import './history.css'
 import { blockWorkspaceShortcut } from './keyboard'
+import { HistoryCache, comparisonWeight } from './cache'
 let maximized=false
 export function HistoryWindow(){const host=useSyncExternalStore(historyStore.subscribe,historyStore.getSnapshot,historyStore.getSnapshot);return host?<HistoryDialog key={host.note.id} host={host}/>:null}
 function HistoryDialog({host}:{host:HistoryHost}){
@@ -12,7 +13,9 @@ function HistoryDialog({host}:{host:HistoryHost}){
  const [result,setResult]=useState<Comparison|null>(null),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('')
  const [full,setFull]=useState(maximized),[rail,setRail]=useState(true),[sync,setSync]=useState(true),[wrap,setWrap]=useState(true),[fold,setFold]=useState(true),[unified,setUnified]=useState(window.innerWidth<900)
  const [selected,setSelected]=useState(-1),[target,setTarget]=useState(-1),[navigationKey,setNavigationKey]=useState(0),[confirm,setConfirm]=useState(false),[undo,setUndo]=useState<{before:HistoryNote;version:number}|null>(null)
- const dialog=useRef<HTMLDivElement>(null),cache=useRef(new Map<string,{title:string;content:string}>()),diffCache=useRef(new Map<string,Comparison>()),job=useRef(0)
+ const dialog=useRef<HTMLDivElement>(null),job=useRef(0)
+ const cache=useMemo(()=>new HistoryCache<{title:string;content:string}>(6,8<<20,value=>2*(value.title.length+value.content.length)),[])
+ const diffCache=useMemo(()=>new HistoryCache<Comparison>(3,12<<20,comparisonWeight),[])
  const action=useRef(false);const [titles,setTitles]=useState({left:'',right:''})
  useEffect(()=>{const media=window.matchMedia('(max-width: 899px)'),change=()=>setUnified(media.matches);media.addEventListener('change',change);return()=>media.removeEventListener('change',change)},[])
  const path='/notes/'+encodeURIComponent(current.id)
@@ -25,10 +28,19 @@ function HistoryDialog({host}:{host:HistoryHost}){
  },[busy])
  useEffect(()=>{
   if(!left)return;const controller=new AbortController(),ticket=++job.current;let worker:Worker|undefined,alive=true;setLoading(true);setError('');setConfirm(false);setResult(null)
-  const get=async(id:string)=>{if(id==='current')return current;const cached=cache.current.get(id);if(cached)return cached;const data=await host.request<{revision:Revision;content:string}>(path+'/revisions/'+encodeURIComponent(id),{signal:controller.signal});const value={title:data.revision.title,content:data.content};cache.current.set(id,value);if(cache.current.size>6)cache.current.delete(cache.current.keys().next().value!);return value}
-  void Promise.all([get(left),get(right)]).then(([a,b])=>{
-   if(!alive||ticket!==job.current)return;setTitles({left:a.title,right:b.title});const key=left+':'+right+':'+current.version,cached=diffCache.current.get(key)
-   const finish=(data:Comparison)=>{if(!alive||ticket!==job.current)return;setResult(data);setLoading(false);setSelected(-1);setTarget(-1);diffCache.current.set(key,data);if(diffCache.current.size>3)diffCache.current.delete(diffCache.current.keys().next().value!)}
+  const get=async(id:string)=>{
+   if(id==='current')return current
+   const cached=cache.get(id)
+   if(cached)return cached
+   const data=await host.request<{revision:Revision;content:string}>(path+'/revisions/'+encodeURIComponent(id),{signal:controller.signal})
+   const value={title:data.revision.title,content:data.content}
+   if(alive&&ticket===job.current)cache.set(id,value)
+   return value
+  }
+  const first=get(left)
+  void Promise.all([first,left===right?first:get(right)]).then(([a,b])=>{
+   if(!alive||ticket!==job.current)return;setTitles({left:a.title,right:b.title});const key=left+':'+right+':'+current.version,cached=diffCache.get(key)
+   const finish=(data:Comparison)=>{if(!alive||ticket!==job.current)return;setResult(data);setLoading(false);setSelected(-1);setTarget(-1);if(!cached)diffCache.set(key,data)}
    if(cached){finish(cached);return}
    worker=new Worker(new URL('./diff.worker.ts',import.meta.url),{type:'module'});worker.onmessage=event=>{if(!alive)return;if(event.data.error){setError(event.data.error);setLoading(false)}else finish(event.data.result);worker?.terminate()};worker.onerror=()=>{if(alive){setError(t('差异计算失败，请重新选择版本。','Comparison failed. Select the versions again.'));setLoading(false)}worker?.terminate()};worker.postMessage({a:a.content,b:b.content})
   }).catch(reason=>{if(alive){setError(String(reason.message||reason));setLoading(false)}})
