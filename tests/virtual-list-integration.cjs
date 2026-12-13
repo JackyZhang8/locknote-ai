@@ -28,6 +28,30 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}) {
   vm.runInNewContext(source,{window, fetch, TextEncoder, AbortController, URLSearchParams, document:{getElementById:element,activeElement:null},...timers,console});
   return {app:window.testApp,rows:element('rows'),element,window};
 }
+test('form submissions are single-flight and stale failures cannot change the next dialog', async () => {
+  const { createForms } = await import('../frontend/src/workspace/forms.js');
+  const fields = new Map();
+  function element(id) {
+    if (!fields.has(id)) fields.set(id, { classList: { add() {}, remove() {}, toggle() {} }, focus() {} });
+    return fields.get(id);
+  }
+  const forms = createForms({ $: element, tr: String });
+  let submissions = 0, reject;
+  forms.openForm({ mode: 'confirm', onSubmit() {
+    submissions++;
+    return new Promise((resolve, fail) => { reject = fail; });
+  } });
+  const first = forms.submitForm();
+  await forms.submitForm();
+  assert.equal(submissions, 1);
+  forms.closeForm();
+  forms.openForm({ mode: 'confirm' });
+  reject(new Error('old error'));
+  await first;
+  assert.equal(element('formError').textContent, '');
+  assert.equal(element('formConfirm').disabled, false);
+  forms.closeForm();
+});
 test('workspace requests preserve HTTP errors and reject malformed success responses', async () => {
   const { createApi } = await import('../frontend/src/workspace/api.js');
   const request = response => createApi({ tr: String, fetch: async () => response })('/notes');

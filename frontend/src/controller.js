@@ -1,5 +1,7 @@
 import { DEFAULT_PREFS, createWorkspaceState, createListRequests } from './workspace/state.js';
 import { createLibraryTransfers } from './workspace/library-transfers.js';
+import { createContextMenu } from './workspace/context-menu.js';
+import { createForms } from './workspace/forms.js';
 import { createApi } from './workspace/api.js';
 import { createPluginHost } from './workspace/plugin-host.js';
 import { createHistory } from './workspace/history.js';
@@ -223,6 +225,11 @@ export function startWorkspace() {
     });
   }
 
+  let { openForm, closeForm, bindForms } = createForms({ $, tr, esc, window });
+  const { showCtxMenu, closeCtxMenu, contextOpen, bindContextMenu } = createContextMenu({
+    $, icon, esc, window, document
+  });
+
   const { host, pluginEvent, currentPluginNote, pluginRequest, pluginMenuAction, pluginContextMenu } = createPluginHost({
     state, writes, $, window, document, tr, hasUnsaved, flushSave, selectNote, closeSettings,
     openForm, closeForm, closeCtxMenu, toast: message => toast(message),
@@ -430,97 +437,6 @@ export function startWorkspace() {
     return label + title + tool;
   }
 
-  /* --------------------------------------------------- small form dialog */
-
-  var formState = null;
-
-  function closeForm() {
-    var previousForm = formState;
-    $('formOverlay').classList.remove('show');
-    formState = null;
-    if (previousForm && previousForm.onCancel) previousForm.onCancel();
-  }
-
-  // mode: 'input' (default) | 'select' | 'confirm'
-  function openForm(opts) {
-    formState = opts;
-    var mode = opts.mode || 'input';
-    $('formTitle').textContent = opts.title || '';
-    $('formHint').textContent = opts.hint || '';
-    $('formHint').classList.toggle('hidden', !opts.hint);
-    $('formInputWrap').classList.toggle('hidden', mode !== 'input');
-    $('formSelectWrap').classList.toggle('hidden', mode !== 'select');
-    $('formError').classList.add('hidden');
-    $('formError').textContent = '';
-    $('formLabel').textContent = opts.label || '';
-    $('formInput').value = opts.value || '';
-    $('formInput').placeholder = opts.placeholder || '';
-    if (mode === 'select') {
-      $('formSelectLabel').textContent = opts.label || '';
-      window.LNReactUI.renderRegion($('formSelect'), (opts.options || []).map(function (o) {
-        return '<option value="' + esc(o.value) + '">' + esc(o.label) + '</option>';
-      }).join(''));
-      $('formSelect').value = opts.value || '';
-    }
-    $('formConfirm').textContent = opts.confirmText || tr('确定');
-    $('formConfirm').classList.toggle('danger', !!opts.danger);
-    $('formOverlay').classList.add('show');
-    setTimeout(function () {
-      if (mode === 'input') { $('formInput').focus(); $('formInput').select(); }
-      else if (mode === 'select') $('formSelect').focus();
-      else $('formConfirm').focus();
-    }, 30);
-  }
-
-  function showFormError(msg) {
-    $('formError').textContent = msg;
-    $('formError').classList.remove('hidden');
-  }
-
-  function submitForm() {
-    if (!formState) return;
-    var mode = formState.mode || 'input';
-    var value = mode === 'input' ? $('formInput').value.trim()
-      : mode === 'select' ? $('formSelect').value : true;
-    if (mode === 'input' && !value) { showFormError(tr('名称不能为空')); return; }
-    var btn = $('formConfirm');
-    btn.disabled = true;
-    Promise.resolve().then(function () { return formState.onSubmit(value); }).then(function () {
-      btn.disabled = false;
-    }).catch(function (err) {
-      btn.disabled = false;
-      showFormError(err && err.message ? err.message : tr('操作失败'));
-    });
-  }
-
-  /* -------------------------------------------------------- context menu */
-
-  var ctxItems = [];
-  var ctxPoint = { x: 0, y: 0 };
-
-  function closeCtxMenu() {
-    $('ctxMenu').classList.add('hidden');
-    ctxItems = [];
-  }
-
-  function showCtxMenu(head, items, x, y) {
-    items = items.filter(Boolean);
-    if (typeof x === 'number') ctxPoint = { x: x, y: y };
-    ctxItems = items;
-    $('ctxHead').textContent = head || '';
-    window.LNReactUI.renderRegion($('ctxItems'), items.map(function (it, i) {
-      if (it.sep) return '<div class="sep"></div>';
-      return '<button type="button" role="menuitem" data-cmi="' + i + '" class="' +
-        (it.danger ? 'danger ' : '') + (it.back ? 'back ' : '') + '">' +
-        (it.icon ? icon(it.icon) : '') + '<span>' + esc(it.label) + '</span></button>';
-    }).join(''));
-    var m = $('ctxMenu');
-    m.classList.remove('hidden');
-    var r = m.getBoundingClientRect();
-    m.style.left = Math.max(8, Math.min(ctxPoint.x, window.innerWidth - r.width - 8)) + 'px';
-    m.style.top = Math.max(8, Math.min(ctxPoint.y, window.innerHeight - r.height - 8)) + 'px';
-  }
-
   function findBy(list, id) {
     return list.filter(function (x) { return x.id === id; })[0];
   }
@@ -575,46 +491,8 @@ export function startWorkspace() {
     bindDraftDownload();
     bindNoteTags();
 
-    // 右键菜单：点别处、滚动、改窗口大小都收起
-    document.addEventListener('click', function (e) {
-      if (!ctxItems.length) return;
-      if (e.target.closest('#ctxMenu')) return;
-      closeCtxMenu();
-    });
-    $('ctxItems').addEventListener('click', function (e) {
-      var b = e.target.closest('[data-cmi]');
-      if (!b) return;
-      e.stopPropagation();
-      var it = ctxItems[Number(b.dataset.cmi)];
-      if (it && it.action) it.action();
-    });
-    document.addEventListener('contextmenu', function (e) {
-      // 编辑器、正文、顶栏和空白区默认不弹右键菜单；
-      // 只有下面三类列表对象保留项目自己的操作菜单。
-      e.preventDefault();
-      var nb = e.target.closest('[data-kind="notebook"]');
-      if (nb) { openNotebookMenu(nb.dataset.ref, e.clientX, e.clientY); return; }
-      var tg = e.target.closest('[data-kind="tag"]');
-      if (tg) { openTagMenu(tg.dataset.ref, e.clientX, e.clientY); return; }
-      var row = e.target.closest('.note[data-id]');
-      if (row) { openNoteMenu(row.dataset.id, e.clientX, e.clientY); return; }
-      closeCtxMenu();
-    });
-    window.addEventListener('resize', closeCtxMenu);
-    window.addEventListener('scroll', function () { if (ctxItems.length) closeCtxMenu(); }, true);
-
-    // 小对话框
-    $('formCancel').addEventListener('click', closeForm);
-    $('formConfirm').addEventListener('click', submitForm);
-    $('formOverlay').addEventListener('click', function (e) {
-      if (e.target === $('formOverlay')) closeForm();
-    });
-    $('formInput').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { e.preventDefault(); submitForm(); }
-    });
-    $('formSelect').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { e.preventDefault(); submitForm(); }
-    });
+    bindContextMenu({ openNotebookMenu, openTagMenu, openNoteMenu });
+    bindForms();
 
     document.addEventListener('click', function (e) {
       var nav = e.target.closest('[data-scope]');
@@ -893,7 +771,7 @@ export function startWorkspace() {
     state, writes, $, window, closeSettings, settingsOpen, hasUnsaved, savedThen,
     discardSessionDraft, invalidateSelection: () => { selectionToken++; },
     renderLibrary, loadNotes, flushSave, reportActionError, newNote, closeTagPicker,
-    contextOpen: () => ctxItems.length > 0, closeCtxMenu, closeForm, closeDrawer, closeDialog,
+    contextOpen, closeCtxMenu, closeForm, closeDrawer, closeDialog,
     openNotebookMenu, openTagMenu, openNoteMenu
   });
 
