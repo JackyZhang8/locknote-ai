@@ -83,7 +83,7 @@ test('search navigation stays selected through rerenders and switches back on no
  const elements=new Map();
  const element=id=>{if(!elements.has(id)){const classes=new Set(id==='settingsPage'?['hidden']:[]);elements.set(id,{value:'',classList:{contains:c=>classes.has(c),add:c=>classes.add(c),remove:c=>classes.delete(c),toggle(c,on){if(on)classes.add(c);else classes.delete(c)}},focus(){}})}return elements.get(id)};
  const window={LNListPerformance:require('./runtime-helper.cjs'),LNI18N:{tr:x=>x},LNReactUI:{renderRegion(){}}};
- let src=workspaceSource().replace('  init();','  window.review={state,navigate,renderLibrary}; loadNotes=function(){}; discardSessionDraft=function(){};');
+ let src=workspaceSource().replace('  init();','  window.review={state,navigate,renderLibrary}; loadNotes=function(){};');
  vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:element,querySelector(){return null}},setTimeout,clearTimeout,console,URLSearchParams});
  window.review.navigate('all',true);
  for(let i=0;i<3;i++)window.review.renderLibrary();
@@ -131,15 +131,28 @@ test('autosave waits for history writes before saving a newer editor buffer',asy
  }
 });
 
-test('placeholder cleanup protects notes referenced by pending AI drafts',async()=>{
- let protectedNote=true;const removed=[];
- const window={LNListPerformance:require('./runtime-helper.cjs'),LNI18N:{tr:x=>x},LNHasPendingNoteChange:id=>protectedNote && id==='blank'};
- let src=workspaceSource().replace('  init();',"  window.review={state,sessionDrafts,discardSessionDraft}; hasUnsaved=function(){return false}; api=async function(path){removed.push(path)}; renderList=function(){};loadMeta=function(){};loadStats=function(){};");
- vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:()=>({})},removed,setTimeout,clearTimeout,console});
- const {state,sessionDrafts,discardSessionDraft}=window.review;
- state.note={id:'blank',title:'未命名笔记',content:'',tags:[],version:1};sessionDrafts.add('blank');
- await discardSessionDraft();assert.equal(removed.length,0);assert.equal(sessionDrafts.has('blank'),true);
- protectedNote=false;await discardSessionDraft();assert.equal(removed.length,1);
+test('placeholder cleanup protects notes referenced by pending AI drafts', async () => {
+  const { createNoteActions } = await import('../frontend/src/workspace/note-actions.js');
+  const state = { scope: 'all', chosen: new Set(), notes: [] };
+  let protectedNote = true;
+  const removed = [];
+  const actions = createNoteActions({
+    state, writes: {}, window: { LNHasPendingNoteChange: id => protectedNote && id === 'blank' },
+    $: () => ({ focus() {} }), tr: text => text, toast() {}, hasUnsaved: () => false,
+    nextSelection: () => 1, selectionVersion: () => 1, closeSettings() {}, renderEditor() {},
+    refreshAll: async () => {}, renderList() {}, loadMeta() {}, loadStats() {},
+    api: async path => {
+      if (path === '/notes') return { id: 'blank', title: '未命名笔记', content: '', tags: [], version: 1 };
+      removed.push(path);
+    }
+  });
+  await actions.newNote();
+  await actions.discardSessionDraft();
+  assert.deepEqual(removed, []);
+  protectedNote = false;
+  await actions.discardSessionDraft();
+  await actions.discardSessionDraft();
+  assert.deepEqual(removed, ['/notes/blank/discard-placeholder']);
 });
 
 test('committed plugin create still returns its receipt if refreshing the list fails',async()=>{
