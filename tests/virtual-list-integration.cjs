@@ -25,11 +25,40 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}, storage) {
     refreshAll = function () { return Promise.resolve(); };
     queueChangeRefresh = function () {};
     window.testApp = {state, selectNote, newNote, flushSave, savedThen, handleChange, refreshChanges, scheduleSave, persistDraft, clearSavedDraft, recoveryDrafts,
-      recoverDraft, renderPreview, render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
+      recoverDraft, loadNotes, connectEvents, disconnectEvents, renderPreview, render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
   source = source.replace('export function startWorkspace()', 'function startWorkspace()') + '; startWorkspace();';
-  vm.runInNewContext(source,{window, fetch, TextEncoder, document:{getElementById:element,activeElement:null},...timers,console});
-  return {app:window.testApp,rows:element('rows'),element};
+  vm.runInNewContext(source,{window, fetch, TextEncoder, AbortController, URLSearchParams, document:{getElementById:element,activeElement:null},...timers,console});
+  return {app:window.testApp,rows:element('rows'),element,window};
 }
+test('superseded searches abort without resetting the next loading state', async () => {
+  const pending = [];
+  const {app} = appHarness((url, {signal}) => new Promise((resolve, reject) => {
+    pending.push({signal, resolve});
+    signal.addEventListener('abort', () => reject(signal.reason));
+  }));
+  const first = app.loadNotes();
+  app.state.query = 'next';
+  const second = app.loadNotes();
+  await first;
+  assert.equal(pending[0].signal.aborted, true);
+  assert.equal(app.state.loading, true);
+  assert.equal(app.message, undefined);
+  pending[1].resolve({ok:true,json:async () => ({notes:[],total:0})});
+  await second;
+  assert.equal(app.state.loading, false);
+});
+test('workspace subscriptions release once and reconnect on resume', () => {
+  const {app,window,element} = appHarness();
+  element('mcpStatus').classList.remove = () => {};
+  let active = 0;
+  window.runtime = {EventsOn() { active++; return () => active--; }};
+  app.connectEvents(); app.connectEvents();
+  assert.equal(active, 1);
+  app.disconnectEvents(); app.disconnectEvents();
+  assert.equal(active, 0);
+  app.connectEvents();
+  assert.equal(active, 1);
+});
 test('large preview bypasses Markdown and escapes HTML', () => {
   const {app, element} = appHarness();
   app.renderPreview('<script>' + '字'.repeat(360000));

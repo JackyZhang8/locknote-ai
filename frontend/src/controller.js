@@ -569,6 +569,16 @@ export function startWorkspace() {
     return [state.scope, state.query, state.sort].join('\u0001');
   }
 
+  var listRequest = null;
+  function fetchList(offset) {
+    if (listRequest) listRequest.abort();
+    var request = typeof AbortController === 'function' ? new AbortController() : null;
+    listRequest = request;
+    return api('/notes?' + listQuery(offset), { signal: request && request.signal }).finally(function () {
+      if (listRequest === request) listRequest = null;
+    });
+  }
+
   function loadNotes(opts) {
     opts = opts || {};
     var token = ++state.listToken;
@@ -580,7 +590,7 @@ export function startWorkspace() {
     var previousScroll = resetScroll ? 0 : $('rows').scrollTop;
     state.loading = true;
     state.loadingMore = false;
-    return api('/notes?' + listQuery(0)).then(function (res) {
+    return fetchList(0).then(function (res) {
       if (token !== state.listToken) return res; // 过滤条件已变化，丢弃过期响应
       state.notes = res.notes || [];
       state.total = res.total || 0;
@@ -597,6 +607,7 @@ export function startWorkspace() {
       ensureFilled();
       return res;
     }).catch(function (err) {
+      if (token !== state.listToken) return;
       state.loading = false;
       if (!opts.retryChanges) toast(err.message);
       if (opts.boot || opts.retryChanges) throw err;
@@ -612,7 +623,7 @@ export function startWorkspace() {
     state.loadingMore = true;
     renderList();
     $('rows').scrollTop = scroll;
-    return api('/notes?' + listQuery(offset)).then(function (res) {
+    return fetchList(offset).then(function (res) {
       if (token !== state.listToken) return 0;
       state.loadingMore = false;
       var seen = Object.create(null);
@@ -2675,16 +2686,29 @@ export function startWorkspace() {
     queueChangeRefresh();
   }
 
+  var stopEvents = null;
+  function disconnectEvents() {
+    if (stopEvents) stopEvents();
+    stopEvents = null;
+    clearTimeout(refreshRetry);
+    refreshRetry = null;
+    state.listToken++;
+    if (listRequest) listRequest.abort();
+    state.loading = state.loadingMore = false;
+  }
+
   function connectEvents() {
+    if (stopEvents) return;
     if (window.runtime && window.runtime.EventsOn) {
       $('mcpStatus').classList.remove('offline');
-      window.runtime.EventsOn('locknote:change', function (data) {
+      stopEvents = window.runtime.EventsOn('locknote:change', function (data) {
         if (data) handleChange(data);
       });
       return;
     }
     if (!window.EventSource) return;
-    var es = new EventSource('/api/events');
+    var es = new window.EventSource('/api/events');
+    stopEvents = function () { es.close(); };
     es.addEventListener('ready', function () {
       $('mcpStatus').classList.remove('offline');
     });
@@ -2868,6 +2892,12 @@ export function startWorkspace() {
       if (noteId) return selectNote(noteId, { boot: true });
     }).then(function () {
       connectEvents();
+      window.addEventListener('pagehide', disconnectEvents);
+      window.addEventListener('pageshow', function (event) {
+        if (!event.persisted) return;
+        connectEvents();
+        handleChange({type:'library.changed'});
+      });
       finishBoot();
       showRecovery(true);
       requestAnimationFrame(function () { window.LNStartup && window.LNStartup.mark('frontend.first.interactive'); });
