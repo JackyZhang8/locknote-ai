@@ -11,18 +11,21 @@ import (
 
 type service struct {
 	*http.Server
-	mu          sync.Mutex
-	closing     bool
-	active      sync.WaitGroup
-	stopStreams context.CancelFunc
+	mu           sync.Mutex
+	closing      bool
+	active       sync.WaitGroup
+	stopStreams  context.CancelFunc
+	stopRequests context.CancelFunc
+	shutdownOnce sync.Once
 }
 
 func newService(handler http.Handler) *service {
 	streams, cancelStreams := context.WithCancel(context.Background())
+	requests, cancelRequests := context.WithCancel(context.Background())
 	svc := &service{Server: &http.Server{
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 90 * time.Second,
 		IdleTimeout: 90 * time.Second, WriteTimeout: 2 * time.Minute,
-	}, stopStreams: cancelStreams}
+	}, stopStreams: cancelStreams, stopRequests: cancelRequests}
 	svc.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		svc.mu.Lock()
 		if svc.closing {
@@ -50,21 +53,32 @@ func newService(handler http.Handler) *service {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
+		stop := context.AfterFunc(requests, cancel)
+		defer stop()
 		handler.ServeHTTP(w, r.WithContext(ctx))
 	})
 	return svc
 }
 
 func (svc *service) shutdown() {
-	svc.mu.Lock()
-	svc.closing = true
-	svc.mu.Unlock()
-	svc.stopStreams()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := svc.Shutdown(ctx); err != nil {
-		log.Printf("HTTP 服务关闭超时：%v", err)
-		_ = svc.Close()
-	}
-	svc.active.Wait()
+	svc.shutdownWithin(10 * time.Second)
+}
+
+func (svc *service) shutdownWithin(grace time.Duration) {
+	svc.shutdownOnce.Do(func() {
+		svc.mu.Lock()
+		svc.closing = true
+		svc.mu.Unlock()
+		svc.stopStreams()
+		ctx, cancel := context.WithTimeout(context.Background(), grace)
+		defer cancel()
+		defer svc.stopRequests()
+		stop := context.AfterFunc(ctx, svc.stopRequests)
+		defer stop()
+		if err := svc.Shutdown(ctx); err != nil {
+			log.Printf("HTTP 服务关闭超时：%v", err)
+			_ = svc.Close()
+		}
+		svc.active.Wait()
+	})
 }
