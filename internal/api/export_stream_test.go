@@ -15,6 +15,31 @@ import (
 	"locknote-mcp/internal/store"
 )
 
+func TestExportRejectsInvalidBatchesBeforeFinalizingZIP(t *testing.T) {
+	for name, notes := range map[string][]*store.Note{
+		"short": {{ID: "one"}}, "empty": {}, "nil": {nil},
+		"extra": {{ID: "one"}, {ID: "two"}, {ID: "three"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var output bytes.Buffer
+			first := true
+			err := streamMarkdownZIP(context.Background(), &output, 2, func(context.Context) ([]*store.Note, error) {
+				if !first {
+					return nil, io.EOF
+				}
+				first = false
+				return notes, nil
+			})
+			if err == nil {
+				t.Fatal("accepted invalid snapshot")
+			}
+			if _, err := zip.NewReader(bytes.NewReader(output.Bytes()), int64(output.Len())); err == nil {
+				t.Fatal("finalized incomplete ZIP")
+			}
+		})
+	}
+}
+
 func TestStreamingExportPreservesEveryNoteAndMetadata(t *testing.T) {
 	var index int
 	next := func(ctx context.Context) ([]*store.Note, error) {

@@ -51,8 +51,11 @@ func streamMarkdownZIP(parent context.Context, output io.Writer, total int,
 				return
 			}
 			notes, err := next(ctx)
-			if err == io.EOF {
+			if err == io.EOF && len(notes) == 0 {
 				return
+			}
+			if err == nil && len(notes) == 0 {
+				err = io.ErrNoProgress
 			}
 			select {
 			case batches <- exportBatch{notes, err}:
@@ -83,6 +86,7 @@ func streamMarkdownZIP(parent context.Context, output io.Writer, total int,
 		return err
 	}
 	buffer := make([]byte, 32<<10)
+	written := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -92,12 +96,21 @@ func streamMarkdownZIP(parent context.Context, output io.Writer, total int,
 				if err := ctx.Err(); err != nil {
 					return err
 				}
+				if written != total {
+					return fmt.Errorf("导出数量不符：已写入 %d，预期 %d：%w", written, total, io.ErrUnexpectedEOF)
+				}
 				return zw.Close()
 			}
 			if batch.err != nil {
 				return batch.err
 			}
+			if len(batch.notes) > total-written {
+				return fmt.Errorf("导出笔记超过预期数量 %d", total)
+			}
 			for _, note := range batch.notes {
+				if note == nil {
+					return fmt.Errorf("第 %d 篇导出笔记为空", written+1)
+				}
 				if err := ctx.Err(); err != nil {
 					return err
 				}
@@ -133,6 +146,7 @@ func streamMarkdownZIP(parent context.Context, output io.Writer, total int,
 				if _, err := io.WriteString(entry, "\n-->\n"); err != nil {
 					return err
 				}
+				written++
 			}
 			if err := flush(); err != nil {
 				return err

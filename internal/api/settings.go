@@ -277,12 +277,18 @@ func (s *Server) handleImportMarkdown(w http.ResponseWriter, r *http.Request) {
 	}
 
 	created, skipped, updated := 0, 0, 0
+	status := http.StatusOK
 	mode := r.URL.Query().Get("duplicates")
 	var inputs []store.NoteInput
 	for _, f := range payload.Files {
-		if atomic && r.Context().Err() != nil {
-			writeError(w, http.StatusRequestTimeout, "导入已取消，未写入笔记")
-			return
+		if r.Context().Err() != nil {
+			if atomic {
+				writeError(w, http.StatusRequestTimeout, "导入已取消，未写入笔记")
+				return
+			}
+			status = http.StatusRequestTimeout
+			errs = append(errs, "导入已取消，已提交的笔记已保留")
+			break
 		}
 		if len(f.Content) > maxMarkdownFile {
 			if atomic {
@@ -332,7 +338,7 @@ func (s *Server) handleImportMarkdown(w http.ResponseWriter, r *http.Request) {
 	if created+updated > 0 {
 		s.publishEvent(Event{Type: "notes.imported"})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	writeJSON(w, status, map[string]any{
 		"created": created, "updated": updated, "skipped": skipped, "errors": errs,
 	})
 }
