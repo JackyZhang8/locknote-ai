@@ -293,7 +293,7 @@ export class PluginRuntime {
       if (!active) return
       active = false
       scope.disposables.delete(tracked)
-      try { dispose() } catch (error) { this.recordError(scope.id, error) }
+      void this.runSafely(scope.id, dispose)
     }
     scope.disposables.add(tracked)
     return tracked
@@ -570,7 +570,10 @@ export class PluginRuntime {
     try { await run() } catch (error) { this.recordError(pluginId, error) }
   }
   emit(name: string, payload: unknown) {
-    for (const listener of this.listeners.get(name) ?? []) {
+    const listeners = this.listeners.get(name)
+    if (!listeners) return
+    for (const listener of [...listeners]) {
+      if (!listeners.has(listener)) continue
       if (name === 'note:change' && payload && typeof payload === 'object') {
         const event = payload as { pluginId?: string; source?: string }
         if (event.pluginId === listener.scope.id || event.source === `plugin:${listener.scope.id}`) continue
@@ -633,14 +636,15 @@ export class PluginRuntime {
       if (!alive) return
       alive = false
       cleanups.delete(cleanup)
-      try { if (inner) inner() } catch (error) { this.recordError(pluginId, error) }
+      if (!cleanups.size && this.mounts.get(id) === cleanups) this.mounts.delete(id)
+      if (inner) void this.runSafely(pluginId, inner)
       container.replaceChildren()
     }
     cleanups.add(cleanup)
     this.mounts.set(id, cleanups)
     try {
       Promise.resolve(fn()).then(dispose => {
-        if (!alive || !scope.alive) { if (typeof dispose === 'function') dispose() }
+        if (!alive || !scope.alive) { if (typeof dispose === 'function') void this.runSafely(pluginId, dispose) }
         else inner = dispose
       }).catch(error => {
         const showError = alive && scope.alive

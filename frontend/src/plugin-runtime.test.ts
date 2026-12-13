@@ -238,6 +238,41 @@ test('slow failed mount cannot overwrite a later mount in the same host containe
   assert.equal(element.textContent, 'new mount')
 })
 
+test('plugin events defer new listeners and skip callbacks removed mid-dispatch', async () => {
+  const calls: string[] = []
+  const runtime = setup(ctx => {
+    let remove = () => {}
+    ctx.events.on('note:selection', () => {
+      calls.push('first')
+      remove()
+      ctx.events.on('note:selection', () => { calls.push('later') })
+    })
+    remove = ctx.events.on('note:selection', () => { calls.push('removed') })
+  })
+  await runtime.initialize('session')
+  runtime.emit('note:selection', {})
+  assert.deepEqual(calls, ['first'])
+  runtime.emit('note:selection', {})
+  assert.deepEqual(calls, ['first', 'first', 'later'])
+  runtime.shutdown()
+  runtime.emit('note:selection', {})
+  assert.equal(calls.length, 3)
+})
+
+test('async cleanup failure is reported without blocking other disposals', async () => {
+  let disposed = 0
+  const runtime = setup(ctx => {
+    ctx.onDispose(() => { disposed++ })
+    ctx.onDispose(async () => { throw new Error('cleanup rejected') })
+  })
+  await runtime.initialize('session')
+  runtime.shutdown()
+  runtime.shutdown()
+  await Promise.resolve()
+  assert.equal(disposed, 1)
+  assert.equal(runtime.getSnapshot().errors['example.test'], 'cleanup rejected')
+})
+
 test('note changes do not echo back into the originating plugin', async () => {
   let calls = 0
   const runtime = setup(ctx => { ctx.events.on('note:change', () => { calls++ }) })
