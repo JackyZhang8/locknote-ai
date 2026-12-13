@@ -181,6 +181,33 @@ func TestAutoBackupDetectsTruncationWithoutBlockingWeekly(t *testing.T) {
 	}
 }
 
+func TestBackupRotationProtectsCurrentFutureAndUnrelatedFiles(t *testing.T) {
+	st := newTestStore(t)
+	t.Setenv("LOCKNOTE_BACKUP_DIR", t.TempDir())
+	now := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	if err := st.AutoBackup(now); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(st.backupRoot(), "daily")
+	protected := []string{"2025-W01", "2025-02-31", "20250101T120000.000000000", "2027-01-01"}
+	for _, stamp := range append(protected, "2025-01-01", "2025-01-02", "2025-01-03", "2025-01-04", "2025-01-05", "2025-01-06", "2025-01-07") {
+		if err := os.WriteFile(filepath.Join(dir, "locknote-"+stamp+".db"), []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.AutoBackup(now); err != nil {
+		t.Fatal(err)
+	}
+	for _, stamp := range append(protected, "2025-01-02", "2026-02-01") {
+		if _, err := os.Stat(filepath.Join(dir, "locknote-"+stamp+".db")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "locknote-2025-01-01.db")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("oldest daily backup not pruned", err)
+	}
+}
+
 func TestBackupIncludesWALAndRotatesOnlyManagedFiles(t *testing.T) {
 	st := newTestStore(t)
 	t.Setenv("LOCKNOTE_BACKUP_DIR", t.TempDir())

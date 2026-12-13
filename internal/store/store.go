@@ -196,7 +196,7 @@ func (s *Store) migrate() error {
 			if err := snapshot(s.db, target, (*Store).checkTables); err != nil {
 				return fmt.Errorf("升级前备份失败，已停止迁移: %w", err)
 			}
-			if err := pruneBackups(dir, 3); err != nil {
+			if err := pruneBackups(target, 3); err != nil {
 				return err
 			}
 		}

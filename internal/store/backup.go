@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
+	"strings"
 	"time"
 
 	"modernc.org/sqlite"
@@ -159,10 +159,8 @@ func (s *Store) ensureBackup(kind, target string, keep int) error {
 		if err := VerifyBackup(target); err != nil {
 			return fmt.Errorf("备份校验失败，原件已保留: %w", err)
 		}
-	} else {
-		return nil
 	}
-	if err := pruneBackups(filepath.Dir(target), keep); err != nil {
+	if err := pruneBackups(target, keep); err != nil {
 		return err
 	}
 	if s.verifiedBackups == nil {
@@ -172,16 +170,45 @@ func (s *Store) ensureBackup(kind, target string, keep int) error {
 	return nil
 }
 
-var managedBackupName = regexp.MustCompile(`^locknote-([0-9]{4}-(W[0-9]{2}|[0-9]{2}-[0-9]{2})|[0-9]{8}T[0-9]{6}\.[0-9]{9})\.db$`)
+func managedBackup(kind, name string) bool {
+	stamp, ok := strings.CutPrefix(name, "locknote-")
+	if !ok || !strings.HasSuffix(stamp, ".db") {
+		return false
+	}
+	stamp = strings.TrimSuffix(stamp, ".db")
+	switch kind {
+	case "daily":
+		_, err := time.Parse(time.DateOnly, stamp)
+		return err == nil
+	case "migration":
+		const layout = "20060102T150405.000000000"
+		parsed, err := time.Parse(layout, stamp)
+		return err == nil && parsed.Format(layout) == stamp
+	case "weekly":
+		var year, week int
+		if _, err := fmt.Sscanf(stamp, "%04d-W%02d", &year, &week); err != nil || stamp != fmt.Sprintf("%04d-W%02d", year, week) {
+			return false
+		}
+		_, last := time.Date(year, 12, 28, 0, 0, 0, 0, time.UTC).ISOWeek()
+		return week >= 1 && week <= last
+	}
+	return false
+}
 
-func pruneBackups(dir string, keep int) error {
+func pruneBackups(target string, keep int) error {
+	dir, current := filepath.Dir(target), filepath.Base(target)
+	kind := filepath.Base(dir)
+	if keep < 1 || !managedBackup(kind, current) {
+		return errors.New("无效的备份轮换策略")
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
+	keep--
 	for index := len(entries) - 1; index >= 0; index-- {
 		entry := entries[index]
-		if !entry.Type().IsRegular() || !managedBackupName.MatchString(entry.Name()) {
+		if entry.Name() >= current || !entry.Type().IsRegular() || !managedBackup(kind, entry.Name()) {
 			continue
 		}
 		keep--
