@@ -59,8 +59,9 @@ CREATE INDEX IF NOT EXISTS idx_notebooks_name_lower
 CREATE INDEX IF NOT EXISTS idx_notebooks_order
     ON notebooks(pinned DESC, sort_order, name);
 
-CREATE INDEX IF NOT EXISTS idx_revisions_note
-    ON note_revisions(note_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_revisions_version
+    ON note_revisions(note_id, version DESC, created_at DESC, id DESC);
+DROP INDEX IF EXISTS idx_revisions_note;
 CREATE INDEX IF NOT EXISTS idx_revisions_created
     ON note_revisions(created_at DESC);
 

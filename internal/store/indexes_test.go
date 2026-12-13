@@ -34,6 +34,30 @@ func newCleanV3Store(t *testing.T) *Store {
 	return st
 }
 
+func TestRevisionListUsesOrderedIndex(t *testing.T) {
+	st := newCleanV3Store(t)
+	rows, err := st.db.Query("EXPLAIN QUERY PLAN "+revisionListSQL, "example", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan string
+	for rows.Next() {
+		var id, parent, aux int
+		var detail string
+		if err := rows.Scan(&id, &parent, &aux, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan += detail
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(plan, "idx_revisions_version") || strings.Contains(plan, "TEMP B-TREE") {
+		t.Fatal(plan)
+	}
+}
+
 // Every table must be indexed, the tag->notes reverse index must exist and the
 // trigram keyword index must be usable.
 func TestV3EveryTableIsIndexed(t *testing.T) {

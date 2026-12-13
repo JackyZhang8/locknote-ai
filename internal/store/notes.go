@@ -865,14 +865,15 @@ func pruneRevisions(tx *sql.Tx, noteID string, budget int) error {
 	return err
 }
 
+const revisionListSQL = `SELECT id, note_id, title, content, source, version, created_at
+ FROM note_revisions WHERE note_id = ? ORDER BY version DESC, created_at DESC, id DESC LIMIT ?`
+
 // Revisions lists stored versions for a note, newest first.
 func (s *Store) Revisions(noteID string, limit int) ([]Revision, error) {
 	if limit <= 0 {
 		limit = 20
 	}
-	rows, err := s.db.Query(
-		`SELECT id, note_id, title, content, source, version, created_at
-		 FROM note_revisions WHERE note_id = ? ORDER BY version DESC, created_at DESC, id DESC LIMIT ?`, noteID, limit)
+	rows, err := s.db.Query(revisionListSQL, noteID, limit)
 	if err != nil {
 		return nil, err
 	}
