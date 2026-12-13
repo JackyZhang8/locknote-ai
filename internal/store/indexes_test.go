@@ -577,3 +577,41 @@ func TestSchemaFailureRollsBackIndexesAndRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+func TestMissingRelationTriggerRepairsCountsOnReopen(t *testing.T) {
+	st := newTestStore(t)
+	if _, err := st.CreateNote(NoteInput{Title: "relation", Notebook: "counts", Tags: []string{"counted"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{`UPDATE tags SET note_count=42 WHERE name='counted'`, `UPDATE notebooks SET note_count=42 WHERE name='counts'`} {
+		if _, err := st.db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.CheckDatabase(); err == nil {
+			t.Fatal("missed stale count")
+		}
+		if err := st.RebuildIndexes(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.db.Exec(`DROP TRIGGER trg_notes_live_change; UPDATE notes SET deleted_at='2026-01-01' WHERE title='relation'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CheckDatabase(); err == nil {
+		t.Fatal("missed missing trigger")
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(st.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { reopened.Close() })
+	if err := reopened.CheckDatabase(); err != nil {
+		t.Fatal(err)
+	}
+	var ids string
+	if err := reopened.db.QueryRow(`SELECT note_ids FROM tags WHERE name='counted'`).Scan(&ids); err != nil || ids != "" {
+		t.Fatalf("ids=%q err=%v", ids, err)
+	}
+}

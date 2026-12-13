@@ -72,6 +72,16 @@ DROP TRIGGER IF EXISTS trg_notes_fts_delete;
 DROP TRIGGER IF EXISTS trg_notes_fts_update;
 `
 
+func hasRelationTriggers(db noteReader) (bool, error) {
+	var count int
+	err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='trigger' AND (
+		(tbl_name='note_tags' AND name IN ('trg_note_tags_insert','trg_note_tags_delete')) OR
+		(tbl_name='tags' AND name='trg_tags_rename') OR
+		(tbl_name='notes' AND name IN ('trg_notes_live_change','trg_notes_insert_counts','trg_notes_delete_counts'))
+	)`).Scan(&count)
+	return count == 6, err
+}
+
 func hasFTSTriggers(db noteReader) (bool, error) {
 	var count int
 	err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='trigger' AND tbl_name='notes'
@@ -94,6 +104,11 @@ func installIndexes(tx *sql.Tx, needRebuild bool) (bool, error) {
 	defer ftsDone()
 	_, ftsErr := tx.Exec(ftsSchemaSQL)
 	ftsEnabled := ftsErr == nil
+	complete, err := hasRelationTriggers(tx)
+	if err != nil {
+		return false, err
+	}
+	needRebuild = needRebuild || !complete
 
 	// SQLite's ordinary integrity_check does not compare external-content FTS
 	// postings with notes. A stale posting list can make subsequent writes fail

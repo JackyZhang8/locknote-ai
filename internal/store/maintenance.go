@@ -104,6 +104,25 @@ func (s *Store) CheckDatabase() error {
 	if err := s.checkTables(); err != nil {
 		return err
 	}
+	if complete, err := hasRelationTriggers(s.db); err != nil {
+		return err
+	} else if !complete {
+		return errors.New("note relationship triggers are missing")
+	}
+	var drift bool
+	if err := s.db.QueryRow(`SELECT EXISTS(
+		SELECT 1 FROM notebooks nb WHERE nb.note_count <> (
+			SELECT count(*) FROM notes n WHERE n.notebook_id=nb.id AND n.deleted_at IS NULL)
+	) OR EXISTS(
+		SELECT 1 FROM tags t WHERE t.note_count <> (
+			SELECT count(*) FROM note_tags nt JOIN notes n ON n.id=nt.note_id
+			WHERE nt.tag_id=t.id AND n.deleted_at IS NULL)
+	)`).Scan(&drift); err != nil {
+		return err
+	}
+	if drift {
+		return errors.New("notebook or tag counts are inconsistent; rebuild indexes")
+	}
 	if !s.ftsEnabled {
 		return errors.New("full-text index is missing")
 	}
