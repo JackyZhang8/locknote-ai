@@ -81,7 +81,7 @@ test('sidebar expands to the selected tag and keeps scroll position when growing
   const { createWorkspaceState } = await import('../frontend/src/workspace/state.js');
   const state = createWorkspaceState(2);
   state.tags = Array.from({ length: 8 }, (_, id) => ({ id, name: 'tag' + id, count: 1 }));
-  state.scope = 'tag:4';
+  state.scope = 'tag:' + state.tags[4].name;
   const listeners = {};
   const library = { scrollTop: 80, addEventListener(name, callback) { listeners[name] = callback; } };
   const tags = {};
