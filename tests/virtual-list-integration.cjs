@@ -950,3 +950,49 @@ test('preferences and token bursts use independent cancellable refresh queues', 
   events.disconnectEvents();
   assert.equal(jobs.size, 0);
 });
+test('long-running workspace coalesces 50000 changes and releases 1000 paused queues', async () => {
+  const {createWorkspaceEvents} = await import('../frontend/src/workspace/events.js');
+  const jobs = new Set(), delivered = new Map();
+  let subscriber, refreshes = 0, subscriptions = 0;
+  const events = createWorkspaceEvents({
+    state:{}, writes:{}, hasUnsaved:() => false, selectionVersion:() => 0,
+    listRequests:{cancel() {}}, $:() => ({classList:{remove() {}, contains:() => false}}),
+    refreshAll:async () => { refreshes++; },
+    pluginEvent:(_, change) => delivered.set(change.noteId, change.version),
+    window:{
+      runtime:{EventsOn(_, callback) {
+        subscriber = callback;
+        subscriptions++;
+        return () => { subscriptions--; };
+      }},
+      LNListPerformance:{createQueue:run => performanceTools.createQueue(run,
+        callback => { jobs.add(callback); return callback; }, callback => jobs.delete(callback))}
+    }
+  });
+  for (let cycle = 0; cycle < 1000; cycle++) {
+    events.connectEvents(); events.connectEvents();
+    assert.equal(subscriptions, 1);
+    subscriber({type:'settings.changed'}); subscriber({type:'token.changed'});
+    subscriber({type:'library.changed'});
+    assert.equal(jobs.size, 3);
+    events.disconnectEvents();
+    subscriber({type:'library.changed'});
+    assert.equal(jobs.size, 0);
+    assert.equal(subscriptions, 0);
+  }
+  events.connectEvents();
+  for (let index = 0; index < 50000; index++) {
+    subscriber({type:'note.updated', noteId:String(index % 100), version:index});
+  }
+  assert.equal(jobs.size, 1);
+  const [flush] = jobs;
+  jobs.clear();
+  flush();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(refreshes, 1);
+  assert.equal(delivered.size, 100);
+  for (const [id, version] of delivered) assert.equal(version, 49900 + Number(id));
+  events.disconnectEvents();
+  assert.equal(subscriptions, 0);
+  assert.equal(jobs.size, 0);
+});
