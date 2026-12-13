@@ -419,6 +419,93 @@ test('slow creation does not steal focus from a later selection', async () => {
   assert.equal(app.state.note.id, 'selected');
   assert.equal(app.state.selectedId, 'selected');
 });
+test('only the final click loads a note after a pending save', async () => {
+  const reads = [];
+  let finish;
+  const { app, element } = appHarness((url, options) => {
+    if (options.method === 'PATCH') return new Promise(resolve => { finish = resolve; });
+    reads.push(url);
+    return Promise.resolve({ ok: true, json: async () => ({ id: 'last', source: 'web' }) });
+  });
+  app.state.note = { id: 'original', title: '', content: '', version: 1 };
+  app.state.selectedId = 'original';
+  element('docBody').value = 'edited';
+  const first = app.selectNote('first');
+  const last = app.selectNote('last');
+  assert.deepEqual(reads, []);
+  finish({ ok: true, json: async () => ({ id: 'original', title: '', content: 'edited', version: 2 }) });
+  await Promise.all([first, last]);
+  assert.deepEqual(reads, ['/api/notes/last']);
+  assert.equal(app.state.selectedId, 'last');
+});
+test('write timeout retains the local buffer and does not replay the request', async () => {
+  const timers = new Map();
+  let calls = 0;
+  const { app, element } = appHarness((url, { signal }) => new Promise((resolve, reject) => {
+    calls++;
+    signal.addEventListener('abort', () => reject(signal.reason));
+  }), {
+    setTimeout(callback, delay) { timers.set(callback, delay); return callback; },
+    clearTimeout(callback) { timers.delete(callback); }
+  });
+  app.state.note = { id: 'original', title: '', content: '', version: 1 };
+  element('docBody').value = 'keep this';
+  const pending = app.flushSave();
+  timers.keys().next().value();
+  await assert.rejects(pending, { name: 'TimeoutError', code: 'request_timeout' });
+  assert.equal(timers.size, 0);
+  assert.equal(calls, 1);
+  assert.equal(app.state.savePhase, 'failed');
+  assert.equal(element('docBody').value, 'keep this');
+});
+test('disconnect invalidates old desktop callbacks and pending detail responses', async () => {
+  const { createWorkspaceEvents } = await import('../frontend/src/workspace/events.js');
+  const subscriptions = [];
+  const state = { selectedId: 'n', note: { id: 'n', version: 1 } };
+  let finish, queued = 0;
+  const events = createWorkspaceEvents({
+    state, writes: {}, listRequests: { cancel() {} }, selectionVersion: () => 1,
+    hasUnsaved: () => false, refreshAll: async () => {}, renderEditor: assert.fail,
+    api: () => new Promise(resolve => { finish = resolve; }),
+    $: () => ({ classList: { remove() {} } }),
+    window: {
+      runtime: { EventsOn(name, callback) { subscriptions.push(callback); return () => {}; } },
+      LNListPerformance: { createQueue: () => () => { queued++; } }
+    }
+  });
+  events.connectEvents();
+  subscriptions[0]({ type: 'note.updated', noteId: 'n' });
+  const pending = events.refreshChanges();
+  await Promise.resolve();
+  events.disconnectEvents();
+  events.connectEvents();
+  subscriptions[0]({ type: 'library.changed' });
+  assert.equal(queued, 1);
+  subscriptions[1]({ type: 'library.changed' });
+  assert.equal(queued, 2);
+  finish({ id: 'n', version: 9 });
+  await pending;
+  assert.equal(state.note.version, 1);
+  events.disconnectEvents();
+});
+test('disposed autosave cannot schedule a retry after a late network failure', async () => {
+  const { createAutosave } = await import('../frontend/src/workspace/autosave.js');
+  let reject;
+  const state = { note: { id: 'n', title: '', content: '', version: 1 } };
+  const autosave = createAutosave({
+    state, writes: {}, tr: String, $: () => ({ value: 'editing' }), hasUnsaved: () => true,
+    persistDraft() {}, toast() {}, showDraftDownload() {},
+    api: () => new Promise((resolve, fail) => { reject = fail; })
+  });
+  const pending = autosave.performSave();
+  autosave.disposeAutosave();
+  reject(Object.assign(new Error('offline'), { status: 503 }));
+  await assert.rejects(pending, /offline/);
+  autosave.scheduleSave();
+  assert.notEqual(state.savePhase, 'retrying');
+  assert.equal(state.saveTimer, null);
+  assert.equal(state.saveDeadline, null);
+});
 test('switching notes aborts the previous request without showing an error', async () => {
   const { app } = appHarness((url, { signal }) => {
     if (url.endsWith('/first')) return new Promise((resolve, reject) => {
