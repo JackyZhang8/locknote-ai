@@ -10,13 +10,27 @@ export function createLifecycle({
   let offline = window.navigator?.onLine === false;
   let releaseBindings;
   let unsubscribe;
+  let closing = null;
+  let acknowledged = false;
+
+  function acknowledgeClose() {
+    if (disposed || acknowledged || hasUnsaved() || writes.saving || writes.external) return;
+    pluginEvent('workspace:closing', {});
+    if (hasUnsaved() || writes.saving || writes.external) return;
+    window.runtime.EventsEmit('locknote:close-ready');
+    acknowledged = true;
+  }
 
   function beforeClose() {
-    return savedThen(async () => {
+    if (disposed || acknowledged || closing) return closing;
+    closing = savedThen(async () => {
+      if (disposed) return;
       await discardSessionDraft();
-      pluginEvent('workspace:closing', {});
-      window.runtime.EventsEmit('locknote:close-ready');
-    });
+      if (disposed) return;
+      if (hasUnsaved() || writes.saving || writes.external) return savedThen(acknowledgeClose);
+      acknowledgeClose();
+    }).finally(() => { closing = null; });
+    return closing;
   }
 
   function beforeUnload(event) {

@@ -83,3 +83,20 @@ test('resume before initial readiness and repeated online events reconcile once 
   send('pagehide'); send('offline'); send('online');
   assert.deepEqual(calls, ['disconnect','connect','library.changed','library.changed','disconnect']);
 });
+test('desktop close merges requests and flushes edits made during placeholder cleanup', async () => {
+  const {createLifecycle} = await import('../frontend/src/workspace/lifecycle.js');
+  const window = new EventTarget(), calls = [];
+  let close, finish, dirty = false;
+  window.runtime = {EventsOn(_, callback) { close = callback; }, EventsEmit:name => calls.push(name)};
+  const lifecycle = createLifecycle({window, writes:{}, bind() {}, refreshLanguage() {}, hasUnsaved:() => dirty,
+    savedThen:async action => { calls.push('save'); dirty = false; await action(); },
+    discardSessionDraft:() => new Promise(resolve => { finish = resolve; }), pluginEvent:name => calls.push(name)});
+  lifecycle.start();
+  const pending = close();
+  assert.equal(close(), pending);
+  dirty = true;
+  finish();
+  await pending;
+  await close();
+  assert.deepEqual(calls, ['save','save','workspace:closing','locknote:close-ready']);
+});
