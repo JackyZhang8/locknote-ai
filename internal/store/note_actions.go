@@ -131,7 +131,12 @@ func (s *Store) BatchAction(ids []string, action, notebookID string) (int, error
 		return 0, err
 	}
 	defer tx.Rollback()
+	seen := make(map[string]struct{}, len(ids))
 	for _, id := range ids {
+		if _, exists := seen[id]; exists {
+			continue
+		}
+		seen[id] = struct{}{}
 		var result sql.Result
 		switch action {
 		case "delete":
@@ -163,5 +168,5 @@ func (s *Store) BatchAction(ids []string, action, notebookID string) (int, error
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
-	return len(ids), nil
+	return len(seen), nil
 }

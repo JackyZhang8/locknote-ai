@@ -208,6 +208,24 @@ func TestInvalidMoveKeepsNotebook(t *testing.T) {
 	}
 }
 
+func TestBatchProcessesEachNoteOnce(t *testing.T) {
+	st := newTestStore(t)
+	note, err := st.CreateNote(NoteInput{Title: "duplicate"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index, action := range []string{"pin", "delete", "restore"} {
+		count, err := st.BatchAction([]string{note.ID, note.ID}, action, "")
+		if err != nil || count != 1 {
+			t.Fatalf("%s: count=%d err=%v", action, count, err)
+		}
+		got, err := st.GetNote(note.ID)
+		if err != nil || got.Version != note.Version+index+1 {
+			t.Fatalf("%s: got=%+v err=%v", action, got, err)
+		}
+	}
+}
+
 func TestBatchRollsBackOnMissingNote(t *testing.T) {
 	st := newTestStore(t)
 	note, err := st.CreateNote(NoteInput{Title: "batch"})
