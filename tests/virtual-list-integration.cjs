@@ -28,6 +28,22 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}) {
   vm.runInNewContext(source,{window, fetch, TextEncoder, AbortController, URLSearchParams, document:{getElementById:element,activeElement:null},...timers,console});
   return {app:window.testApp,rows:element('rows'),element,window};
 }
+test('workspace requests preserve HTTP errors and reject malformed success responses', async () => {
+  const { createApi } = await import('../frontend/src/workspace/api.js');
+  const request = response => createApi({ tr: String, fetch: async () => response })('/notes');
+  assert.equal(await request({ status: 204 }), null);
+  await assert.rejects(request({ status: 409, ok: false, json: async () => ({ code: 'conflict', error: 'changed' }) }),
+    { status: 409, code: 'conflict', message: 'changed' });
+  const json = async () => { throw new SyntaxError('invalid'); };
+  await assert.rejects(request({ status: 200, ok: true, json }), { status: 200, code: 'invalid_response' });
+  await assert.rejects(request({ status: 503, ok: false, json }), { status: 503 });
+  for (const name of ['AbortError', 'TypeError']) {
+    const error = Object.assign(new Error('offline'), { name });
+    const api = createApi({ tr: String, fetch: async () => { throw error; } });
+    await assert.rejects(api('/notes'), error);
+    assert.equal(!!error.networkFailure, name !== 'AbortError');
+  }
+});
 test('library transfers reject unsupported files before requesting a write', async () => {
   const {createLibraryTransfers} = await import('../frontend/src/workspace/library-transfers.js');
   const notices = [];

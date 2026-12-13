@@ -1,5 +1,6 @@
 import { DEFAULT_PREFS, createWorkspaceState, createListRequests } from './workspace/state.js';
 import { createLibraryTransfers } from './workspace/library-transfers.js';
+import { createApi } from './workspace/api.js';
 import { createPluginHost } from './workspace/plugin-host.js';
 import { createHistory } from './workspace/history.js';
 import { createWriteCoordinator } from './workspace/write-coordinator.js';
@@ -59,25 +60,7 @@ export function startWorkspace() {
 
   /* ------------------------------------------------------------------ api */
 
-  function api(path, opts) {
-    opts = opts || {};
-    var init = { method: opts.method || 'GET', headers: {} };
-    if (opts.signal) init.signal = opts.signal;
-    if (opts.body !== undefined) {
-      init.headers['Content-Type'] = 'application/json';
-      init.body = JSON.stringify(opts.body);
-    }
-    return fetch('/api' + path, init).catch(function (err) {
-      if (err.name !== 'AbortError') err.networkFailure = true;
-      throw err;
-    }).then(function (res) {
-      if (res.status === 204) return null;
-      return res.json().catch(function () { return {}; }).then(function (data) {
-        if (!res.ok) throw Object.assign(new Error(data.code && data.error ? tr(data.error) : data.error || (tr('请求失败 ') + res.status)), { status: res.status, code: data.code });
-        return data;
-      });
-    });
-  }
+  const api = createApi({ fetch, tr });
 
   function toast(msg, opts) {
     var el = $('toast');
