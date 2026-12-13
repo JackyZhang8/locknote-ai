@@ -91,6 +91,10 @@ export function createWorkspaceEvents({
     if (paused) return;
     if (data.type === 'token.changed') { queueSystem(); return; }
     if (data.type === 'settings.changed') { queueSettings(); return; }
+    if (data.type === 'library.changed' && data.reconcile) {
+      queueSettings();
+      queueSystem();
+    }
     if (data.noteId) pendingPluginChanges.set(data.noteId, data);
     if (data.noteId && data.source && data.source !== 'web' && !data.source.startsWith('plugin:')) latestAIChange = data;
     if (data.type === 'notes.imported' || data.type === 'notes.batch' || data.type === 'library.changed') importedNotesChanged = true;

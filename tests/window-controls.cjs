@@ -68,3 +68,18 @@ test('viewport resize updates visible content synchronously without an extra ani
  observe();assert.equal(updates,2);
  release();assert.equal(disconnected,true);assert.equal(handlers.resize,undefined);
 });
+test('resume before initial readiness and repeated online events reconcile once per interruption', async () => {
+  const {createLifecycle} = await import('../frontend/src/workspace/lifecycle.js');
+  const window = new EventTarget();
+  const calls = [];
+  const lifecycle = createLifecycle({window, bind() {}, refreshLanguage() {},
+    connectEvents:() => calls.push('connect'), disconnectEvents:() => calls.push('disconnect'),
+    handleChange:change => calls.push(change.type)});
+  const send = (name, persisted = false) => window.dispatchEvent(Object.assign(new Event(name), {persisted}));
+  lifecycle.start();
+  send('pagehide', true); send('pageshow', true);
+  lifecycle.ready(); lifecycle.ready();
+  send('offline'); send('offline'); send('online'); send('online');
+  send('pagehide'); send('offline'); send('online');
+  assert.deepEqual(calls, ['disconnect','connect','library.changed','library.changed','disconnect']);
+});

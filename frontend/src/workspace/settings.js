@@ -10,7 +10,7 @@ export function createSettings({
       syncSettingControls();
       return state.prefs;
     }).catch(function () {
-      if (signal?.aborted) return;
+      if (signal) return;
       // An older binary without /api/settings still runs with defaults.
       state.prefs = Object.assign({}, DEFAULT_PREFS);
       if (apply !== false) i18n.applyPrefs(state.prefs);
