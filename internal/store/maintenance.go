@@ -129,7 +129,7 @@ func (s *Store) CheckDatabase() error {
 	if complete, err := hasFTSTriggers(s.db); err != nil {
 		return err
 	} else if !complete {
-		return errors.New("full-text synchronization triggers are missing")
+		return errors.New("full-text synchronization triggers are missing or inconsistent")
 	}
 	if _, err := s.db.Exec("INSERT INTO notes_fts(notes_fts,rank) VALUES('integrity-check',1)"); err != nil {
 		return fmt.Errorf("full-text integrity failed: %w", err)
@@ -147,12 +147,23 @@ func (s *Store) RepairIndexesWithBackup() (string, error) {
 	if _, err = s.db.Exec("VACUUM INTO ?", backup); err != nil {
 		return backup, fmt.Errorf("backup failed; repair not started: %w", err)
 	}
-	if _, err = s.db.Exec(ftsSchemaSQL); err != nil {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return backup, err
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec(ftsSchemaSQL); err != nil {
+		return backup, err
+	}
+	if err = rebuildIndexes(tx, true); err != nil {
+		return backup, err
+	}
+	if _, err = tx.Exec("INSERT INTO notes_fts(notes_fts,rank) VALUES('integrity-check',1)"); err != nil {
+		return backup, fmt.Errorf("full-text integrity failed: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
 		return backup, err
 	}
 	s.ftsEnabled = true
-	if err = s.RebuildIndexes(); err != nil {
-		return backup, err
-	}
 	return backup, s.CheckDatabase()
 }

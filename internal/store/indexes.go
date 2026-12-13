@@ -83,10 +83,24 @@ func hasRelationTriggers(db noteReader) (bool, error) {
 }
 
 func hasFTSTriggers(db noteReader) (bool, error) {
-	var count int
-	err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='trigger' AND tbl_name='notes'
-		AND name IN ('trg_notes_fts_insert', 'trg_notes_fts_delete', 'trg_notes_fts_update')`).Scan(&count)
-	return count == 3, err
+	rows, err := db.Query(`SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name='notes'
+		AND name IN ('trg_notes_fts_insert', 'trg_notes_fts_delete', 'trg_notes_fts_update')`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	count := 0
+	for rows.Next() {
+		var definition string
+		if err := rows.Scan(&definition); err != nil {
+			return false, err
+		}
+		if !strings.Contains(ftsTriggersSQL, definition+";") {
+			return false, nil
+		}
+		count++
+	}
+	return count == 3, rows.Err()
 }
 
 func installIndexes(tx *sql.Tx, needRebuild bool) (bool, error) {
@@ -103,6 +117,10 @@ func installIndexes(tx *sql.Tx, needRebuild bool) (bool, error) {
 	ftsDone := startup.Stage("startup.database.fts")
 	defer ftsDone()
 	_, ftsErr := tx.Exec(ftsSchemaSQL)
+	if ftsErr != nil && (ftsExists != 0 || (!strings.Contains(ftsErr.Error(), "no such module: fts5") &&
+		!strings.Contains(ftsErr.Error(), "no such tokenizer: trigram"))) {
+		return false, fmt.Errorf("store: create fts: %w", ftsErr)
+	}
 	ftsEnabled := ftsErr == nil
 	complete, err := hasRelationTriggers(tx)
 	if err != nil {

@@ -92,3 +92,31 @@ func TestHealthyReopenDoesNotWriteFTS(t *testing.T) {
 		t.Fatalf("normal reopen performed %d writes; use explicit maintenance", changes)
 	}
 }
+func TestReopenRebuildsFTSAfterTriggerWasReplaced(t *testing.T) {
+	st := newTestStore(t)
+	note, err := st.CreateNote(NoteInput{Content: "beforeposting"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`DROP TRIGGER trg_notes_fts_update;
+        CREATE TRIGGER trg_notes_fts_update AFTER UPDATE ON notes BEGIN SELECT 1; END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CheckDatabase(); err == nil {
+		t.Fatal("accepted inert trigger")
+	}
+	if _, err := st.db.Exec(`UPDATE notes SET content='afterposting' WHERE id=?`, note.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(st.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { reopened.Close() })
+	if _, total, err := reopened.ListNotes(ListFilter{Query: "afterposting"}); err != nil || total != 1 {
+		t.Fatalf("total=%d err=%v", total, err)
+	}
+}
