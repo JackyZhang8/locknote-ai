@@ -271,6 +271,63 @@ func TestBatchRollsBackOnMissingNote(t *testing.T) {
 	}
 }
 
+func TestConcurrentExpectedVersionHasOneWinnerAcrossStores(t *testing.T) {
+	first := newTestStore(t)
+	second, err := Open(first.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = second.Close() })
+	note, err := first.CreateNote(NoteInput{Title: "shared", Content: "original"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const writers = 16
+	start := make(chan struct{})
+	results := make(chan error, writers)
+	for index := range writers {
+		go func() {
+			st := []*Store{first, second}[index%2]
+			content := strings.Repeat("x", index+1)
+			<-start
+			_, err := st.UpdateNote(note.ID, NotePatch{Content: &content, ExpectedVersion: &note.Version})
+			results <- err
+		}()
+	}
+	close(start)
+	winners := 0
+	for range writers {
+		if err := <-results; err == nil {
+			winners++
+		} else if !errors.Is(err, ErrVersionConflict) {
+			t.Errorf("unexpected write error: %v", err)
+		}
+	}
+	got, err := second.GetNote(note.ID)
+	if err != nil || winners != 1 || got.Version != note.Version+1 || got.Content == note.Content {
+		t.Fatalf("winners=%d note=%+v err=%v", winners, got, err)
+	}
+}
+
+func TestImportBatchRollsBackOnInjectedInsertFailure(t *testing.T) {
+	st := newTestStore(t)
+	if _, err := st.db.Exec(`CREATE TRIGGER reject_second BEFORE INSERT ON notes
+		WHEN NEW.title = 'second' BEGIN SELECT RAISE(ABORT, 'injected failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	inputs := []NoteInput{{Title: "first", Notebook: "work", Tags: []string{"tag"}}, {Title: "second"}}
+	counts, err := st.ImportBatch(context.Background(), inputs, "copy")
+	if err == nil || !strings.Contains(err.Error(), "injected failure") || counts != (ImportCounts{}) {
+		t.Fatalf("counts=%+v err=%v", counts, err)
+	}
+	for _, table := range []string{"notes", "tags", "notebooks", "note_tags"} {
+		var count int
+		if err := st.db.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("%s: rows=%d err=%v", table, count, err)
+		}
+	}
+}
+
 func TestConcurrentFirstUpsertAcrossStores(t *testing.T) {
 	first := newTestStore(t)
 	second, err := Open(first.Path())
