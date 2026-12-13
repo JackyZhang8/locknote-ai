@@ -10,9 +10,9 @@ Locknote AI combines a desktop workspace, browser interface, and MCP server in o
 
 > Notes are stored in plaintext without database encryption. The product and executable are named Locknote AI / locknote-ai. The Go module, default data directory, and LOCKNOTE_MCP_* environment variables retain their existing names.
 
-## What’s New in v0.1.2
+## What’s New in v0.1.3
 
-This release focuses on Windows installation and startup: a consistent `locknote-ai.exe` name, an MSI setup wizard, and WebView2 prerequisite checks. Normal startup avoids full FTS validation; explicit database maintenance creates a backup before index repair. History comparison and plugin settings load on demand, with startup diagnostics available locally. AI Assistant 0.4.5 adds automatic conversation titles and a simpler history list. See the [changelog](CHANGELOG.md) and [v0.1.2 release notes (Chinese)](docs/releases/v0.1.2.md) for details and upgrade guidance.
+Compare and recover local drafts, use automatic daily and weekly backups, and restore a snapshot to a new directory. Autosave pauses on conflicts and keeps your draft. This release also improves search in large libraries and bulk transfers, and fixes a macOS startup crash when no graphical session is available. See the [changelog and upgrade notes (Chinese)](CHANGELOG.md).
 
 ## Origins and the Encrypted Edition
 
@@ -202,7 +202,7 @@ The server listens on loopback by default. MCP HTTP requires a Bearer token; RES
 
 ## Version Management
 
-Maintain the application version only in the root `VERSION` file. The frontend build synchronizes Wails packaging metadata; the UI, CLI, and MCP share this version. Run `npm --prefix frontend run build` before invoking `wails build` directly. Release tags must match `VERSION` (`v0.1.2` for this release).
+Maintain the application version only in the root `VERSION` file. The frontend build synchronizes Wails packaging metadata; the UI, CLI, and MCP share this version. Run `npm --prefix frontend run build` before invoking `wails build` directly. Release tags must match `VERSION`.
 
 ## License
 

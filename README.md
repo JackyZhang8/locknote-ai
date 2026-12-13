@@ -10,9 +10,9 @@ Locknote AI 将桌面工作区、浏览器界面和 MCP 服务集成到一个应
 
 > 笔记以明文存储，不提供数据库加密。产品名和主程序名统一为 Locknote AI / locknote-ai；Go 模块、默认数据目录和 LOCKNOTE_MCP_* 环境变量保留原命名。
 
-## v0.1.2 更新亮点
+## v0.1.3 更新亮点
 
-本次重点完善 Windows 安装与启动：统一主程序名为 `locknote-ai.exe`，补齐 MSI 安装向导和 WebView2 检测；正常启动不再全量检查 FTS，增加带备份的数据库维护命令。历史对比和插件管理按需加载，并提供启动诊断日志。AI 助手 0.4.5 新增会话自动命名和更简洁的历史列表。完整变更与升级说明见 [CHANGELOG](CHANGELOG.md) 和 [v0.1.2 发布说明](docs/releases/v0.1.2.md)。
+新增本地草稿对比与恢复、自动备份和恢复到新目录的命令。遇到并发编辑冲突时，自动保存会暂停并保留草稿。本版还优化了大库搜索与批量导入导出，修复了 macOS 缺少图形会话时的启动崩溃。详见 [更新日志与升级提示](CHANGELOG.md)。
 
 ## 项目来源与加密版本
 
@@ -240,7 +240,7 @@ wails build -skipbindings
 
 ## 版本维护
 
-版本号统一在根目录 `VERSION` 中维护。只修改该文件；前端构建会自动同步 `wails.json` 中的打包版本，界面、CLI 和 MCP 使用同一版本。手动运行 `wails build` 前先执行 `npm --prefix frontend run build`，发布标签必须与 `VERSION` 一致（本版本为 `v0.1.2`）。
+版本号统一在根目录 `VERSION` 中维护。只修改该文件；前端构建会自动同步 `wails.json` 中的打包版本，界面、CLI 和 MCP 使用同一版本。手动运行 `wails build` 前先执行 `npm --prefix frontend run build`，发布标签必须与 `VERSION` 一致。
 
 ## 稳定性验收
 
