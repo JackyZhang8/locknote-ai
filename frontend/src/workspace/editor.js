@@ -134,9 +134,12 @@ export function createEditor({
   function updateWordCount() {
     const text = state.note ? $('docBody').value : '';
     let chars = text.length;
-    const whitespace = /\s+/g;
-    let match;
-    while ((match = whitespace.exec(text))) chars -= match[0].length;
+    const whitespace = /\s/;
+    for (let index = text.search(whitespace); index >= 0 && index < text.length; index++) {
+      const code = text.charCodeAt(index);
+      if (code === 32 || (code >= 9 && code <= 13) || code === 0xfeff ||
+          (code >= 0xa0 && code <= 0x3000 && whitespace.test(text[index]))) chars--;
+    }
     var mode = state.scope === 'trash' ? tr('回收站内只读') : state.preview ? tr('阅读模式') : tr('编辑模式');
     $('wordCount').textContent = chars + tr(' 字 · ') + mode;
   }

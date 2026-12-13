@@ -322,6 +322,16 @@ test('preview size checks use UTF-8 bytes including pairs and unpaired surrogate
     assert.equal(exceedsPreviewLimit(text, bytes - 1), true);
   }
 });
+test('editor counts all Unicode whitespace like the original counter', () => {
+  const {app, element} = appHarness();
+  app.state.note = {content:''};
+  const characters = Array.from({length:65536}, (_, code) => String.fromCharCode(code)).join('');
+  for (const text of [characters, 'abc😀中文', 'a\t b\n\u3000c\ufeff']) {
+    element('docBody').value = text;
+    app.updateWordCount();
+    assert.equal(parseInt(element('wordCount').textContent, 10), text.replace(/\s/g, '').length);
+  }
+});
 test('preview and character count use unsaved editor text', () => {
   const {app, element, window} = appHarness();
   app.state.note = {content:'old'};
