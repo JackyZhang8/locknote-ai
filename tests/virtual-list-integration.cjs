@@ -28,6 +28,27 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}) {
   vm.runInNewContext(source,{window, fetch, TextEncoder, AbortController, URLSearchParams, document:{getElementById:element,activeElement:null},...timers,console});
   return {app:window.testApp,rows:element('rows'),element,window};
 }
+test('editor shortcuts respect composition and read-only notes, then replace the selected range', async () => {
+  const { createEditorControls } = await import('../frontend/src/workspace/editor-controls.js');
+  const state = { note: { deletedAt: 'yesterday' } };
+  const body = { value: 'abc', selectionStart: 1, selectionEnd: 2, focus() {} };
+  let saves = 0;
+  const controls = createEditorControls({
+    state, $: () => body, tr: String, toast() {}, autosize() {}, queueEditorScrollbarSync() {},
+    scheduleSave: () => saves++, updateWordCount() {}, pluginEvent() {}, currentPluginNote() {}
+  });
+  const key = { key: 'Tab', target: body, preventDefault: assert.fail };
+  controls.handleEditorKey(key);
+  controls.insertMarkdown('bold');
+  state.note.deletedAt = null;
+  controls.handleEditorKey({ ...key, isComposing: true });
+  assert.equal(body.value, 'abc');
+  assert.equal(saves, 0);
+  controls.handleEditorKey({ ...key, preventDefault() {} });
+  assert.equal(body.value, 'a  c');
+  assert.equal(body.selectionStart, 3);
+  assert.equal(saves, 1);
+});
 test('opening activity requests once and ignores older results', async () => {
   const { createMcpDrawer } = await import('../frontend/src/workspace/mcp-drawer.js');
   const pending = [], rendered = [];
