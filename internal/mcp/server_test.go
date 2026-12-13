@@ -4,12 +4,63 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"locknote-mcp/internal/store"
 )
+
+func TestHTTPSessionCapacityAndExpiry(t *testing.T) {
+	sessions := newSessionStore()
+	oldest := sessions.create("http")
+	oldest.lastSeen = time.Now().Add(-time.Hour)
+	for range maxSessions {
+		sessions.create("http")
+	}
+	if len(sessions.sessions) != maxSessions || sessions.get(oldest.info.ID) != nil {
+		t.Fatal("oldest session not evicted")
+	}
+	expired := sessions.create("http")
+	expired.lastSeen = time.Now().Add(-sessionTTL)
+	if sessions.get(expired.info.ID) != nil {
+		t.Fatal("expired session reused")
+	}
+}
+
+func TestHTTPConcurrentSessionHandshakeAndRemoval(t *testing.T) {
+	server, _ := newTestServer(t)
+	handler := server.HTTPHandler(nil)
+	request := func(method, id string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`))
+		req.Header.Set("Mcp-Session-Id", id)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, req)
+		return response
+	}
+	id := request("POST", "").Header().Get("Mcp-Session-Id")
+	if id == "" {
+		t.Fatal("missing session")
+	}
+	var group sync.WaitGroup
+	for range 12 {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			if response := request("POST", id); response.Code != 200 {
+				t.Error(response.Code)
+			}
+		}()
+	}
+	group.Wait()
+	request("DELETE", id)
+	if response := request("POST", id); response.Code != 404 {
+		t.Fatal(response.Code)
+	}
+}
 
 func TestOversizedLineDoesNotConsumeNextRequest(t *testing.T) {
 	reader := bufio.NewReader(strings.NewReader(strings.Repeat("x", maxRequestBytes+1) + "\n{}\n"))

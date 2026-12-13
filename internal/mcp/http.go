@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,6 +12,11 @@ import (
 	"locknote-mcp/internal/store"
 )
 
+const (
+	maxSessions = 512
+	sessionTTL  = 6 * time.Hour
+)
+
 // sessionStore keeps per-client handshake state for the HTTP transport.
 type sessionStore struct {
 	mu       sync.Mutex
@@ -18,6 +24,7 @@ type sessionStore struct {
 }
 
 type sessionState struct {
+	mu       sync.Mutex
 	info     *SessionInfo
 	lastSeen time.Time
 }
@@ -26,30 +33,54 @@ func newSessionStore() *sessionStore {
 	return &sessionStore{sessions: map[string]*sessionState{}}
 }
 
-func (ss *sessionStore) create(transport string) *SessionInfo {
+func (ss *sessionStore) create(transport string) *sessionState {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
-	if len(ss.sessions) > 512 {
+	now := time.Now()
+	if len(ss.sessions) >= maxSessions {
+		var oldest *sessionState
 		for id, st := range ss.sessions {
-			if time.Since(st.lastSeen) > 6*time.Hour {
+			if now.Sub(st.lastSeen) >= sessionTTL {
 				delete(ss.sessions, id)
+			} else if oldest == nil || st.lastSeen.Before(oldest.lastSeen) {
+				oldest = st
 			}
+		}
+		if len(ss.sessions) >= maxSessions {
+			delete(ss.sessions, oldest.info.ID)
 		}
 	}
 	info := &SessionInfo{ID: store.NewID("sess"), Transport: transport}
-	ss.sessions[info.ID] = &sessionState{info: info, lastSeen: time.Now()}
-	return info
+	state := &sessionState{info: info, lastSeen: now}
+	ss.sessions[info.ID] = state
+	return state
 }
 
-func (ss *sessionStore) get(id string) *SessionInfo {
+func (ss *sessionStore) get(id string) *sessionState {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
 	st, ok := ss.sessions[id]
 	if !ok {
 		return nil
 	}
-	st.lastSeen = time.Now()
-	return st.info
+	now := time.Now()
+	if now.Sub(st.lastSeen) >= sessionTTL {
+		delete(ss.sessions, id)
+		return nil
+	}
+	st.lastSeen = now
+	return st
+}
+
+func (st *sessionState) handle(ctx context.Context, server *Server, req *Request) *Response {
+	st.mu.Lock()
+	if req.Method == "initialize" || strings.HasPrefix(req.Method, "notifications/") {
+		defer st.mu.Unlock()
+		return server.Handle(ctx, req, st.info)
+	}
+	info := *st.info
+	st.mu.Unlock()
+	return server.Handle(ctx, req, &info)
 }
 
 func (ss *sessionStore) remove(id string) {
@@ -124,22 +155,33 @@ func (s *Server) HTTPHandler(authorize func(*http.Request) bool) http.Handler {
 			return
 		}
 
+		var batch []Request
+		var req Request
+		isBatch := body[0] == '['
+		if isBatch {
+			err = json.Unmarshal(body, &batch)
+		} else {
+			err = json.Unmarshal(body, &req)
+		}
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, rpcErrorPayload(CodeParseError, "invalid JSON: %v", err))
+			return
+		}
 		sessID := r.Header.Get("Mcp-Session-Id")
 		sess := sessions.get(sessID)
+		if sess == nil && sessID != "" {
+			writeJSON(w, http.StatusNotFound, rpcErrorPayload(CodeInvalidRequest, "session expired; initialize again"))
+			return
+		}
 		if sess == nil {
 			sess = sessions.create("http")
-			w.Header().Set("Mcp-Session-Id", sess.ID)
+			w.Header().Set("Mcp-Session-Id", sess.info.ID)
 		}
 
-		if body[0] == '[' {
-			var batch []Request
-			if err := json.Unmarshal(body, &batch); err != nil {
-				writeJSON(w, http.StatusBadRequest, rpcErrorPayload(CodeParseError, "invalid JSON: %v", err))
-				return
-			}
+		if isBatch {
 			out := make([]*Response, 0, len(batch))
 			for i := range batch {
-				if resp := s.Handle(r.Context(), &batch[i], sess); resp != nil {
+				if resp := sess.handle(r.Context(), s, &batch[i]); resp != nil {
 					out = append(out, resp)
 				}
 			}
@@ -151,12 +193,7 @@ func (s *Server) HTTPHandler(authorize func(*http.Request) bool) http.Handler {
 			return
 		}
 
-		var req Request
-		if err := json.Unmarshal(body, &req); err != nil {
-			writeJSON(w, http.StatusBadRequest, rpcErrorPayload(CodeParseError, "invalid JSON: %v", err))
-			return
-		}
-		resp := s.Handle(r.Context(), &req, sess)
+		resp := sess.handle(r.Context(), s, &req)
 		if resp == nil {
 			w.WriteHeader(http.StatusAccepted)
 			return

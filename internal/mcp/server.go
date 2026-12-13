@@ -133,6 +133,9 @@ func (s *Server) initialize(req *Request, sess *SessionInfo) (any, *RPCError) {
 	if len(req.Params) > 0 {
 		_ = json.Unmarshal(req.Params, &params)
 	}
+	if len(params.ClientInfo.Name) > 256 || len(params.ClientInfo.Version) > 128 {
+		return nil, NewError(CodeInvalidParams, "client name or version too long")
+	}
 	sess.ProtocolVersion = negotiateVersion(params.ProtocolVersion)
 	sess.ClientName = params.ClientInfo.Name
 	sess.ClientVersion = params.ClientInfo.Version
