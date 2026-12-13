@@ -361,6 +361,24 @@ test('draft recovery isolates libraries and sessions and a late save preserves n
   app.clearSavedDraft(note, '', 'latest');
   assert.equal(storage.length, 0);
 });
+test('draft recovery rejects mismatched keys, switched libraries and unconfirmed writes', async () => {
+  const storage = draftStorage();
+  const raw = JSON.stringify({noteId:'n', title:'Title', content:'unsaved', baseVersion:4});
+  storage.setItem('locknote.draft.v1:db:previous:other', raw);
+  storage.setItem('locknote.draft.v1:db:previous:n', raw);
+  let calls = 0;
+  const {app} = await draftHarness(storage, async () => { calls++; return {id:'wrong', version:5}; });
+  app.state.system = {dbPath:'db'};
+  const drafts = app.recoveryDrafts();
+  assert.equal(drafts.length, 1);
+  app.state.system = {dbPath:'another'};
+  for (const action of ['copy', 'restore', 'discard']) await assert.rejects(app.recoverDraft(drafts[0], action));
+  assert.equal(calls, 0);
+  app.state.system = {dbPath:'db'};
+  await assert.rejects(app.recoverDraft(drafts[0], 'restore'));
+  assert.equal(calls, 1);
+  assert.equal(storage.length, 2);
+});
 test('recovery checks the original version and never discards a changed draft', async () => {
   const storage = draftStorage();
   const prior = await draftHarness(storage);

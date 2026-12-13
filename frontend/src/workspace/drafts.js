@@ -34,6 +34,13 @@ export function createDrafts({
       if (draft && draft.title === title && draft.content === content) window.localStorage.removeItem(key);
     } catch (err) { warnDraftStorage(); }
   }
+  function belongsToLibrary(key, noteId) {
+    const prefix = draftPrefix();
+    if (!prefix || !key.startsWith(prefix) || !noteId) return false;
+    const suffix = key.slice(prefix.length);
+    const separator = suffix.indexOf(':');
+    return separator > 0 && suffix.slice(0, separator) !== draftSession && suffix.slice(separator + 1) === noteId;
+  }
   function recoveryDrafts() {
     var prefix = draftPrefix(), drafts = [];
     if (!prefix) return drafts;
@@ -44,8 +51,8 @@ export function createDrafts({
         if (!key || !key.startsWith(prefix) || key.startsWith(prefix + draftSession + ':')) continue;
         var raw = storage.getItem(key), draft;
         try { draft = JSON.parse(raw); } catch (err) { continue; }
-        if (!draft || typeof draft.noteId !== 'string' || typeof draft.title !== 'string' ||
-            typeof draft.content !== 'string' || !Number.isInteger(draft.baseVersion) || draft.baseVersion < 1) continue;
+        if (!draft || !belongsToLibrary(key, draft.noteId) || typeof draft.title !== 'string' ||
+            typeof draft.content !== 'string' || !Number.isSafeInteger(draft.baseVersion) || draft.baseVersion < 1) continue;
         drafts.push(Object.assign({}, draft, { key: key, raw: raw }));
       }
     } catch (err) { warnDraftStorage(); }
@@ -53,7 +60,9 @@ export function createDrafts({
   }
   async function recoverDraft(draft, action) {
     var storage = window.localStorage;
-    if (storage.getItem(draft.key) !== draft.raw) throw new Error(tr('草稿已变化，请重新打开恢复窗口。'));
+    if (!belongsToLibrary(draft.key, draft.noteId) || storage.getItem(draft.key) !== draft.raw) {
+      throw new Error(tr('草稿已变化，请重新打开恢复窗口。'));
+    }
     var saved;
     if (action === 'restore') {
       if (draft.plugin || writes.saving || writes.external || hasUnsaved()) throw new Error(tr('请先另存为副本'));
@@ -65,6 +74,10 @@ export function createDrafts({
         title: (draft.title || tr('未命名笔记')) + tr('（副本）'), content: draft.content
       } });
     } else if (action !== 'discard') return;
+    if (action !== 'discard' && (typeof saved?.id !== 'string' || !saved.id ||
+        (action === 'restore' ? saved.id !== draft.noteId || !!saved.deletedAt : saved.id === draft.noteId))) {
+      throw new Error(tr('服务器响应格式无效'));
+    }
     if (storage.getItem(draft.key) === draft.raw) storage.removeItem(draft.key);
     return saved;
   }
