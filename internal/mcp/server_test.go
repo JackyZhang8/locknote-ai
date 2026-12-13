@@ -122,6 +122,28 @@ func callToolResult(t *testing.T, s *Server, sess *SessionInfo, name string, arg
 	}
 }
 
+func TestPaginationRejectsInvalidToolArguments(t *testing.T) {
+	server, _ := newTestServer(t)
+	session := &SessionInfo{Initialized: true}
+	for _, item := range []struct {
+		tool, key string
+		value     any
+	}{
+		{"list_notes", "limit", 0}, {"list_notes", "limit", 101},
+		{"list_notes", "offset", -1}, {"list_notes", "offset", 1e30},
+		{"list_notes", "offset", "12x"}, {"search_notes", "limit", 1.5},
+		{"search_notes", "limit", 51}, {"search_notes", "limit", nil},
+	} {
+		args := map[string]any{"query": "search", item.key: item.value}
+		if !callToolResult(t, server, session, item.tool, args).IsError {
+			t.Errorf("%s accepted %s=%v", item.tool, item.key, item.value)
+		}
+	}
+	if callToolResult(t, server, session, "list_notes", map[string]any{"limit": 100, "offset": 0}).IsError {
+		t.Fatal("valid pagination rejected")
+	}
+}
+
 func TestUpdateNoteExpectedVersion(t *testing.T) {
 	server, st := newTestServer(t)
 	note, err := st.CreateNote(store.NoteInput{Content: "before"})

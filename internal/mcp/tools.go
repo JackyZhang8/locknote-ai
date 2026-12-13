@@ -139,8 +139,8 @@ func (s *Server) tools() []Tool {
 				"scope":    strEnum("范围：all 全部（默认）、pinned 置顶、uncategorized 未分类、recent 最近 30 天、ai AI 创建、trash 回收站。", "all", "pinned", "uncategorized", "recent", "ai", "trash"),
 				"query":    str("在标题、正文和标签中做模糊匹配的关键词。"),
 				"sort":     strEnum("排序：updated 最近更新（默认）、created 最近创建、title 标题、words 字数。", "updated", "created", "title", "words"),
-				"limit":    integer("返回条数，默认 20，最大 100。"),
-				"offset":   integer("跳过条数，用于分页。"),
+				"limit":    listLimit.schema("返回条数，默认 20，最大 100。"),
+				"offset":   listOffset.schema("跳过条数，用于分页。"),
 			}),
 			Annotations: map[string]any{"title": "列出笔记", "readOnlyHint": true},
 			handler:     s.handleListNotes,
@@ -152,7 +152,7 @@ func (s *Server) tools() []Tool {
 			InputSchema: object(map[string]any{
 				"query":    str("搜索关键词。"),
 				"notebook": str("可选，限定在某个笔记本内搜索。"),
-				"limit":    integer("返回条数，默认 10。"),
+				"limit":    searchLimit.schema("返回条数，默认 10，最大 50。"),
 			}, "query"),
 			Annotations: map[string]any{"title": "搜索笔记", "readOnlyHint": true},
 			handler:     s.handleSearchNotes,
@@ -530,14 +530,28 @@ func (s *Server) handleRestoreNote(tc *Context, args map[string]any) ToolResult 
 	return textResult("已恢复《%s》。", note.Title)
 }
 
+var (
+	listLimit   = integerRange{1, 100, 20}
+	listOffset  = integerRange{0, 1<<31 - 1, 0}
+	searchLimit = integerRange{1, 50, 10}
+)
+
 func (s *Server) handleListNotes(tc *Context, args map[string]any) ToolResult {
+	limit, err := listLimit.read(args, "limit")
+	if err != nil {
+		return errorResult("%v", err)
+	}
+	offset, err := listOffset.read(args, "offset")
+	if err != nil {
+		return errorResult("%v", err)
+	}
 	f := store.ListFilter{
 		Scope:  argString(args, "scope"),
 		Tag:    argString(args, "tag"),
 		Query:  argString(args, "query"),
 		Sort:   argString(args, "sort"),
-		Limit:  clamp(argInt(args, "limit", 20), 1, 100),
-		Offset: argInt(args, "offset", 0),
+		Limit:  limit,
+		Offset: offset,
 	}
 	if err := applyNotebookFilter(tc.Store, &f, argString(args, "notebook")); err != nil {
 		return errorResult("%v", err)
@@ -560,6 +574,10 @@ func (s *Server) handleListNotes(tc *Context, args map[string]any) ToolResult {
 }
 
 func (s *Server) handleSearchNotes(tc *Context, args map[string]any) ToolResult {
+	limit, err := searchLimit.read(args, "limit")
+	if err != nil {
+		return errorResult("%v", err)
+	}
 	query := argString(args, "query")
 	if strings.TrimSpace(query) == "" {
 		return errorResult("query 不能为空。")
@@ -568,7 +586,7 @@ func (s *Server) handleSearchNotes(tc *Context, args map[string]any) ToolResult 
 		Scope: "all",
 		Query: query,
 		Sort:  "updated",
-		Limit: clamp(argInt(args, "limit", 10), 1, 50),
+		Limit: limit,
 	}
 	if err := applyNotebookFilter(tc.Store, &f, argString(args, "notebook")); err != nil {
 		return errorResult("%v", err)
@@ -805,14 +823,4 @@ func orDash(s string) string {
 		return "—"
 	}
 	return s
-}
-
-func clamp(v, lo, hi int) int {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
 }

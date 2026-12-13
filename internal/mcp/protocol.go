@@ -219,27 +219,26 @@ func argString(args map[string]any, key string) string {
 	}
 }
 
-func argInt(args map[string]any, key string, def int) int {
-	v, ok := args[key]
-	if !ok || v == nil {
-		return def
+type integerRange struct {
+	minimum, maximum, fallback int
+}
+
+func (bounds integerRange) schema(description string) map[string]any {
+	schema := integer(description)
+	schema["minimum"], schema["maximum"], schema["default"] = bounds.minimum, bounds.maximum, bounds.fallback
+	return schema
+}
+
+func (bounds integerRange) read(args map[string]any, key string) (int, error) {
+	raw, supplied := args[key]
+	if !supplied {
+		return bounds.fallback, nil
 	}
-	switch t := v.(type) {
-	case float64:
-		return int(t)
-	case int:
-		return t
-	case json.Number:
-		if i, err := t.Int64(); err == nil {
-			return int(i)
-		}
-	case string:
-		var i int
-		if _, err := fmt.Sscanf(t, "%d", &i); err == nil {
-			return i
-		}
+	value, ok := raw.(float64)
+	if !ok || value < float64(bounds.minimum) || value > float64(bounds.maximum) || value != float64(int(value)) {
+		return 0, fmt.Errorf("%s 必须是 %d 到 %d 之间的整数", key, bounds.minimum, bounds.maximum)
 	}
-	return def
+	return int(value), nil
 }
 
 func argBool(args map[string]any, key string) (bool, bool) {
