@@ -262,15 +262,15 @@ func TestStatsGroupsUsePinnedSnapshot(t *testing.T) {
 }
 func TestSnapshotsDuringRepeatedWrites(t *testing.T) {
 	reader := newCleanV3Store(t)
+	note, err := reader.CreateNote(NoteInput{Title: "snapshot", Content: "one", Tags: []string{"one"}, Notebook: "one"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	writer, err := Open(reader.Path())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { writer.Close() })
-	note, err := writer.CreateNote(NoteInput{Title: "snapshot", Content: "one", Tags: []string{"one"}, Notebook: "one"})
-	if err != nil {
-		t.Fatal(err)
-	}
 	done := make(chan error, 1)
 	go func() {
 		for index := range 40 {
