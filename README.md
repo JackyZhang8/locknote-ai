@@ -107,6 +107,7 @@ save_note 支持稳定的 external_id；if_exists 可选 append（默认）、re
 
 ### 写入与重试
 
+- REST 更新笔记使用 `expectedVersion`；MCP `update_note` 使用 `expected_version`。版本过期时分别返回 HTTP 409 和工具错误 `VERSION_CONFLICT`，均不覆盖现有内容。`list_notes` 与 `search_notes` 指定不存在的笔记本时返回错误，不自动扩大到全库。
 - HTTP MCP 最多保留 512 个会话，空闲 6 小时后过期，满额时淘汰最久未使用的会话。已失效的会话返回 HTTP 404，客户端需不带旧会话 ID 重新初始化。客户端名和版本分别最多 256、128 字节。
 - `save_note`、`save_notes`、`update_note`、`append_to_note`、`move_note`、`delete_note`、`restore_note` 支持可选 `request_id`（非空，最多 128 字节）。同一客户端名在 24 小时内重试时须复用原键及参数。成功结果保存在本地明文数据库中，可能包含笔记内容；过期回执在打开数据库或提交新的带键写入时清理。
 - `save_notes` 每批最多 100 篇，带键时整批提交或回滚；带键或累计返回正文超过 16 MiB 时只返回摘要。REST 批量操作每次最多 1000 篇。
@@ -216,6 +217,7 @@ wails build -skipbindings
 | internal/mcp/ | MCP 工具、资源、提示和传输 |
 | internal/plugins/ | 插件安装、状态、Provider 请求及会话存储 |
 | frontend/src/plugins/ | 插件运行时、视图与改动审阅 |
+| frontend/src/workspace/ | 工作区状态、列表请求生命周期、导入导出与回收站操作 |
 | sdk/plugin-api/ | TypeScript SDK 类型与接口说明 |
 | examples/plugins/ | 三个可打包的开发示例 |
 | tools/plugin-pack/ | 插件 ZIP 打包工具 |

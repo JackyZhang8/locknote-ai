@@ -37,6 +37,27 @@ test('library transfers reject unsupported files before requesting a write', asy
   await transfers.importNoteFiles([{name:'sample.pdf'}]);
   assert.deepEqual(notices, ['只支持 Markdown 或 ZIP']);
 });
+test('a failed import unlocks retry and only a successful batch refreshes the workspace', async t => {
+  const {createLibraryTransfers} = await import('../frontend/src/workspace/library-transfers.js');
+  const fields = {importPick:{}, importStatus:{}, importDuplicates:{value:'replace'}};
+  const calls = [];
+  let refreshed = 0;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push([url, options.method, options.body.get('files').name]);
+    return {ok:calls.length > 1, json:async () => ({error:'failed', created:1, skipped:0})};
+  });
+  const transfers = createLibraryTransfers({
+    $:id => fields[id], tr:text => text, toast() {}, renderSettingsInfo() {},
+    refreshAll(options) { assert.equal(options.keepSelection, true); refreshed++; }
+  });
+  const files = [Object.assign(new Blob(['note']), {name:'note.md'})];
+  await transfers.importNoteFiles(files);
+  assert.equal(fields.importPick.disabled, false);
+  assert.equal(refreshed, 0);
+  await transfers.importNoteFiles(files);
+  assert.equal(refreshed, 1);
+  assert.deepEqual(calls, Array(2).fill(['/api/import?atomic=1&duplicates=replace', 'POST', 'note.md']));
+});
 test('workspace preferences, selection and pending pages belong to one instance', async () => {
   const {createWorkspaceState, createListRequests} = await import('../frontend/src/workspace/state.js');
   const first = createWorkspaceState(60);
