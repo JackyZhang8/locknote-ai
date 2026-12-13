@@ -347,6 +347,32 @@ test('save failure blocks closing and subsequent action errors are visible', asy
   await app.savedThen(async () => { throw new Error('close failed'); });
   assert.match(app.message, /close failed/);
 });
+test('a retry reconciles a lost save response only for an identical newer note', async () => {
+  for (const remote of ['local', 'other window']) {
+    const calls = [];
+    const {app, element} = appHarness(async (url, init) => {
+      calls.push(init.method);
+      if (calls.length === 1) return {ok:false, status:503, json:async () => ({})};
+      if (init.method === 'PATCH') return {ok:false, status:409, json:async () => ({error:'changed'})};
+      return {ok:true, json:async () => ({id:'n', title:'Title', content:remote, version:3, tags:[]})};
+    });
+    app.state.note = {id:'n', title:'Title', content:'old', version:2};
+    element('docTitle').value = 'Title';
+    element('docBody').value = 'local';
+    await assert.rejects(app.flushSave(), {status:503});
+    if (remote === 'local') {
+      await app.flushSave();
+      assert.equal(app.state.note.version, 3);
+      assert.equal(app.state.savePhase, 'clean');
+    } else {
+      await assert.rejects(app.flushSave(), {status:409});
+      assert.equal(app.state.note.version, 2);
+      assert.equal(app.state.savePhase, 'conflict');
+    }
+    assert.equal(element('docBody').value, 'local');
+    assert.deepEqual(calls, ['PATCH', 'PATCH', 'GET']);
+  }
+});
 test('editor conflict retains local draft and saves a copy only after confirmation', async () => {
   const requests = [];
   const {app, element} = appHarness(async (url, init) => {

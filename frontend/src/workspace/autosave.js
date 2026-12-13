@@ -86,10 +86,20 @@ export function createAutosave({
     var pluginEdit = writes.pluginSource;
     if (pluginEdit && pluginEdit.noteId !== n.id) return Promise.reject(new Error('插件编辑所属笔记已变化，请先处理保存冲突'));
     var pluginSource = pluginEdit && pluginEdit.pluginId;
+    const path = '/notes/' + encodeURIComponent(n.id);
+    const expectedVersion = n.version;
+    const retry = saveAttempts > 0 && !pluginSource;
     var operation = pluginSource
-      ? pluginRequest(pluginSource, '/notes/' + encodeURIComponent(n.id), 'PATCH', { title: title, content: content, expectedVersion: pluginEdit.expectedVersion })
-      : api('/notes/' + n.id, { method: 'PATCH', body: { title: title, content: content, expectedVersion: n.version } });
+      ? pluginRequest(pluginSource, path, 'PATCH', { title: title, content: content, expectedVersion: pluginEdit.expectedVersion })
+      : api(path, { method: 'PATCH', body: { title, content, expectedVersion } });
     return operation
+      .catch(async function (err) {
+        if (!retry || err.status !== 409 || disposed || state.note !== n) throw err;
+        const remote = await api(path).catch(() => null);
+        if (!remote || remote.id !== n.id || remote.deletedAt || remote.version !== expectedVersion + 1 ||
+            remote.title !== title || remote.content !== content) throw err;
+        return remote;
+      })
       .then(function (updated) {
         clearSavedDraft(n, title, content);
         if (writes.pluginSource === pluginEdit) writes.pluginSource = null;
