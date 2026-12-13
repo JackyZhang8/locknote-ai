@@ -208,6 +208,34 @@ func TestInvalidMoveKeepsNotebook(t *testing.T) {
 	}
 }
 
+func TestCancelledWriteOperationsPreserveNotes(t *testing.T) {
+	st := newTestStore(t)
+	note, err := st.CreateNote(NoteInput{Title: "keep"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if count, err := st.BatchActionContext(ctx, []string{note.ID}, "delete", ""); count != 0 || !errors.Is(err, context.Canceled) {
+		t.Fatal(count, err)
+	}
+	if _, _, _, err := st.ImportNoteContext(ctx, NoteInput{Title: "new"}, "copy"); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if err := st.SoftDelete(note.ID); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := st.EmptyTrashContext(ctx); count != 0 || !errors.Is(err, context.Canceled) {
+		t.Fatal(count, err)
+	}
+	if err := st.EmptyTrashOneContext(ctx, note.ID); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if _, err := st.GetNote(note.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestBatchProcessesEachNoteOnce(t *testing.T) {
 	st := newTestStore(t)
 	note, err := st.CreateNote(NoteInput{Title: "duplicate"})

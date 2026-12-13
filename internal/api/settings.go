@@ -311,8 +311,13 @@ func (s *Server) handleImportMarkdown(w http.ResponseWriter, r *http.Request) {
 			inputs = append(inputs, input)
 			continue
 		}
-		_, isNew, isSkipped, err := s.store.ImportNote(input, mode)
+		_, isNew, isSkipped, err := s.store.ImportNoteContext(r.Context(), input, mode)
 		if err != nil {
+			if r.Context().Err() != nil {
+				status = http.StatusRequestTimeout
+				errs = append(errs, "导入已取消，已提交的笔记已保留")
+				break
+			}
 			errs = append(errs, fmt.Sprintf("%s: %v", f.Name, err))
 			continue
 		}
@@ -367,12 +372,14 @@ func parseMarkdownImport(name, content string) (title, notebook string, tags []s
 }
 
 func (s *Server) handleEmptyTrash(w http.ResponseWriter, r *http.Request) {
-	n, err := s.store.EmptyTrash()
+	n, err := s.store.EmptyTrashContext(r.Context())
+	if n > 0 || err == nil {
+		s.publishEvent(Event{Type: "notes.batch", Title: "trash.emptied"})
+	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeStorageError(w, err, http.StatusInternalServerError)
 		return
 	}
-	s.publishEvent(Event{Type: "notes.batch", Title: "trash.emptied"})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": n})
 }
 
@@ -404,7 +411,11 @@ func (s *Server) emptyTrashProgress(ctx context.Context, ids []string,
 			return state
 		default:
 		}
-		if err := s.store.EmptyTrashOne(id); err != nil {
+		if err := s.store.EmptyTrashOneContext(ctx, id); err != nil {
+			if ctx.Err() != nil {
+				state.Cancelled = true
+				return state
+			}
 			// ErrNotFound means another client removed it first. The id is
 			// gone from the trash either way, so the goal is met.
 			if err != store.ErrNotFound {
@@ -427,9 +438,9 @@ func (s *Server) emptyTrashProgress(ctx context.Context, ids []string,
 // NDJSON progress, one transaction per note, and an immediate stop when the
 // browser aborts the fetch.
 func (s *Server) handleEmptyTrashStream(w http.ResponseWriter, r *http.Request) {
-	ids, err := s.store.ListTrashIDs()
+	ids, err := s.store.ListTrashIDsContext(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeStorageError(w, err, http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")

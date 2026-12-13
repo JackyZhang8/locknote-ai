@@ -40,7 +40,11 @@ func (s *Store) ImportBatch(ctx context.Context, inputs []NoteInput, mode string
 
 // ImportNote keeps duplicate decisions within the persistence layer.
 func (s *Store) ImportNote(in NoteInput, mode string) (*Note, bool, bool, error) {
-	tx, err := s.db.Begin()
+	return s.ImportNoteContext(context.Background(), in, mode)
+}
+
+func (s *Store) ImportNoteContext(ctx context.Context, in NoteInput, mode string) (*Note, bool, bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, false, false, err
 	}

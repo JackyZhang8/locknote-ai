@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 )
@@ -42,7 +43,11 @@ func execOne(db interface {
 // streamed "empty trash" endpoint uses it to report a truthful total before
 // deleting anything.
 func (s *Store) ListTrashIDs() ([]string, error) {
-	rows, err := s.db.Query(`SELECT id FROM notes WHERE deleted_at IS NOT NULL ORDER BY created_at, id`)
+	return s.ListTrashIDsContext(context.Background())
+}
+
+func (s *Store) ListTrashIDsContext(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM notes WHERE deleted_at IS NOT NULL ORDER BY created_at, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -66,16 +71,22 @@ func (s *Store) ListTrashIDs() ([]string, error) {
 // deleted. The deleted_at guard makes it impossible to hard-delete a live note
 // if a stale id slips in.
 func (s *Store) EmptyTrashOne(id string) error {
-	tx, err := s.db.Begin()
+	return s.EmptyTrashOneContext(context.Background(), id)
+}
+
+func (s *Store) EmptyTrashOneContext(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.Exec(`DELETE FROM notes WHERE id = ? AND deleted_at IS NOT NULL`, id)
+	res, err := tx.ExecContext(ctx, hardDeleteSQL, id)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
 		return ErrNotFound
 	}
 	return tx.Commit()
@@ -86,13 +97,17 @@ func (s *Store) EmptyTrashOne(id string) error {
 // single transaction: a long single transaction locks the database, cannot be
 // interrupted safely, and rolls back all progress on any error.
 func (s *Store) EmptyTrash() (int, error) {
-	ids, err := s.ListTrashIDs()
+	return s.EmptyTrashContext(context.Background())
+}
+
+func (s *Store) EmptyTrashContext(ctx context.Context) (int, error) {
+	ids, err := s.ListTrashIDsContext(ctx)
 	if err != nil {
 		return 0, err
 	}
 	deleted := 0
 	for _, id := range ids {
-		if err := s.EmptyTrashOne(id); err != nil {
+		if err := s.EmptyTrashOneContext(ctx, id); err != nil {
 			if err == ErrNotFound { // concurrently removed; not a failure
 				continue
 			}
@@ -120,19 +135,26 @@ const restoreSQL = `UPDATE notes SET deleted_at = NULL, updated_at = ?, version 
 
 // BatchAction applies an action to many notes at once.
 func (s *Store) BatchAction(ids []string, action, notebookID string) (int, error) {
+	return s.BatchActionContext(context.Background(), ids, action, notebookID)
+}
+
+func (s *Store) BatchActionContext(ctx context.Context, ids []string, action, notebookID string) (int, error) {
 	if len(ids) > 1000 {
 		return 0, fmt.Errorf("%w：一次最多操作 1000 篇笔记", ErrResourceLimit)
 	}
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	tx, err := s.db.Begin()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
 	seen := make(map[string]struct{}, len(ids))
 	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 		if _, exists := seen[id]; exists {
 			continue
 		}
@@ -141,11 +163,11 @@ func (s *Store) BatchAction(ids []string, action, notebookID string) (int, error
 		switch action {
 		case "delete":
 			now := nowString()
-			result, err = tx.Exec(softDeleteSQL, now, now, id)
+			result, err = tx.ExecContext(ctx, softDeleteSQL, now, now, id)
 		case "restore":
-			result, err = tx.Exec(restoreSQL, nowString(), id)
+			result, err = tx.ExecContext(ctx, restoreSQL, nowString(), id)
 		case "purge":
-			result, err = tx.Exec(`DELETE FROM notes WHERE id = ? AND deleted_at IS NOT NULL`, id)
+			result, err = tx.ExecContext(ctx, hardDeleteSQL, id)
 		case "pin", "unpin":
 			pinned := action == "pin"
 			_, err = updateNote(tx, id, NotePatch{Pinned: &pinned})

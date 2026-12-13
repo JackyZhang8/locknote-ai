@@ -196,7 +196,7 @@ func (s *Server) handleBatchNotes(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "请先选择笔记")
 		return
 	}
-	done, err := s.store.BatchAction(req.IDs, req.Action, req.NotebookID)
+	done, err := s.store.BatchActionContext(r.Context(), req.IDs, req.Action, req.NotebookID)
 	if err != nil {
 		writeStorageError(w, err, http.StatusBadRequest)
 		return

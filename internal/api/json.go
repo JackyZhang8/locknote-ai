@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -18,6 +19,10 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeStorageError(w http.ResponseWriter, err error, fallback int) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		writeError(w, http.StatusRequestTimeout, "请求已取消或超时")
+		return
+	}
 	problem := store.ClassifyStorageError(err)
 	if problem == nil {
 		writeError(w, fallback, err.Error())
