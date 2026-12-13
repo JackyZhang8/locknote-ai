@@ -5,6 +5,24 @@ test('frontend milestones are unique and report to the desktop binding',()=>{
  window.LNStartup.mark('frontend.workspace.start');window.LNStartup.mark('frontend.workspace.start');
  assert.deepEqual(marks,['frontend.entry','frontend.workspace.start']);assert.equal(reports.length,2);
 });
+test('Escape leaves history in control and closes the context menu before settings', async () => {
+  const { createNavigation } = await import('../frontend/src/workspace/navigation.js');
+  let historyOpen = true;
+  const closed = [];
+  const { handleShortcut } = createNavigation({
+    window: { LNHistory: { isOpen: () => historyOpen } },
+    $: () => ({ classList: { contains: name => name === 'hidden' } }),
+    contextOpen: () => !closed.length, closeCtxMenu: () => closed.push('menu'),
+    settingsOpen: () => true, closeSettings: () => closed.push('settings')
+  });
+  handleShortcut({ key: 'Escape' });
+  assert.deepEqual(closed, []);
+  historyOpen = false;
+  handleShortcut({ key: 'Escape' });
+  assert.deepEqual(closed, ['menu']);
+  handleShortcut({ key: 'Escape' });
+  assert.deepEqual(closed, ['menu', 'settings']);
+});
 test('history and plugin settings are absent from eager imports',()=>{
  const app=fs.readFileSync('frontend/src/App.tsx','utf8');assert.ok(app.includes('lazy('));
  const plugins=fs.readFileSync('frontend/src/plugins/PluginWorkspace.tsx','utf8');assert.ok(!plugins.includes("import { PluginDialog } from './PluginSettings'"));
