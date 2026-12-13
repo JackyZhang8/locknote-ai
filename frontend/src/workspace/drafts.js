@@ -100,7 +100,7 @@ export function createDrafts({
     if (action !== 'discard' && (typeof saved?.id !== 'string' || !saved.id ||
         saved.deletedAt || saved.content !== draft.content || typeof saved.title !== 'string' ||
         (title.trim() && saved.title !== title.trim()) ||
-        (action === 'restore' ? saved.id !== draft.noteId || saved.version !== draft.baseVersion + 1
+        (action === 'restore' ? saved.id !== draft.noteId || ![draft.baseVersion, draft.baseVersion + 1].includes(saved.version)
           : saved.id === draft.noteId || saved.version !== 1))) {
       throw new Error(tr('服务器响应格式无效'));
     }

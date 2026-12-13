@@ -44,9 +44,14 @@ export function createAutosave({
       onSubmit: function () {
         if (state.note !== note || writes.pluginSource) throw new Error(tr('笔记已变化，请重新保存'));
         var title = $('docTitle').value, content = $('docBody').value;
+        const copyTitle = (title || tr('未命名笔记')) + tr('（副本）');
         return api('/notes', { method: 'POST', body: {
-          title: (title || tr('未命名笔记')) + tr('（副本）'), content: content, tags: note.tags
+          title: copyTitle, content: content, tags: note.tags
         } }).then(function (copy) {
+          if (typeof copy?.id !== 'string' || !copy.id || copy.id === note.id || copy.deletedAt ||
+              copy.version !== 1 || copy.content !== content || copy.title !== copyTitle.trim()) {
+            throw new Error(tr('服务器响应格式无效'));
+          }
           clearSavedDraft(note, title, content);
           closeForm();
           if (state.note === note && $('docTitle').value === title && $('docBody').value === content) {
@@ -87,7 +92,13 @@ export function createAutosave({
     if (pluginEdit && pluginEdit.noteId !== n.id) return Promise.reject(new Error('插件编辑所属笔记已变化，请先处理保存冲突'));
     var pluginSource = pluginEdit && pluginEdit.pluginId;
     const path = '/notes/' + encodeURIComponent(n.id);
-    const expectedVersion = n.version;
+    const expectedVersion = pluginEdit ? pluginEdit.expectedVersion : n.version;
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
+      state.savePhase = 'failed';
+      $('saveState').textContent = tr('保存失败');
+      showDraftDownload(true);
+      return Promise.reject(new Error(tr('服务器响应格式无效')));
+    }
     const retry = saveAttempts > 0 && !pluginSource;
     var operation = pluginSource
       ? pluginRequest(pluginSource, path, 'PATCH', { title: title, content: content, expectedVersion: pluginEdit.expectedVersion })
@@ -101,6 +112,12 @@ export function createAutosave({
         return remote;
       })
       .then(function (updated) {
+        const unchanged = updated?.version === expectedVersion && updated.title === n.title && updated.content === n.content;
+        if (updated?.id !== n.id || updated.deletedAt || updated.content !== content ||
+            typeof updated.title !== 'string' || (title.trim() && updated.title !== title.trim()) ||
+            (!unchanged && updated.version !== expectedVersion + 1)) {
+          throw new Error(tr('服务器响应格式无效'));
+        }
         clearSavedDraft(n, title, content, updated);
         if (writes.pluginSource === pluginEdit) writes.pluginSource = null;
         if (!state.note || state.note.id !== n.id || state.note.version > updated.version) return;

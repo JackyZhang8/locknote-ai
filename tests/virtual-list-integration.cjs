@@ -1004,7 +1004,7 @@ test('recovery keeps the draft until the server confirms the exact write', async
   app.state.system = {dbPath:'db'};
   const [draft] = app.recoveryDrafts();
   const saved = {id:'n', title:'Title', content:'draft', version:5};
-  for (const invalid of [{version:4}, {content:'other'}, {deletedAt:'today'}, {title:'other'}]) {
+  for (const invalid of [{version:3}, {content:'other'}, {deletedAt:'today'}, {title:'other'}]) {
     response = {...saved, ...invalid};
     await assert.rejects(app.recoverDraft(draft, 'restore'), /服务器响应格式无效/);
     assert.equal(storage.length, 1);
@@ -1029,4 +1029,21 @@ test('draft cleanup only reclaims bounded batches of expired confirmed duplicate
   app.clearSavedDraft(saved, saved.title, saved.content, saved);
   assert.equal(storage.length, 6);
   assert.ok(app.recoveryDrafts().some(draft => draft.content === 'only copy'));
+});
+test('autosave refuses unversioned writes and inconsistent acknowledgements without losing drafts', async () => {
+  for (const invalid of [{id:'other'}, {version:4}, {version:2}, {deletedAt:'now'}, {content:'other'}, {title:'other'}]) {
+    const {app, element, window} = appHarness(async () => ({ok:true, json:async () => ({id:'n', title:'Title', content:'draft', version:3, ...invalid})}));
+    window.localStorage = draftStorage();
+    app.state.system = {dbPath:'db'};
+    app.state.note = {id:'n', title:'Title', content:'old', version:2};
+    element('docTitle').value = 'Title';
+    element('docBody').value = 'draft';
+    await assert.rejects(app.flushSave(), /服务器响应格式无效/);
+    assert.equal(window.localStorage.length, 1);
+    assert.equal(app.state.note.content, 'old');
+  }
+  const {app, element} = appHarness(assert.fail);
+  app.state.note = {id:'n', title:'', content:''};
+  element('docBody').value = 'draft';
+  await assert.rejects(app.flushSave(), /服务器响应格式无效/);
 });
