@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -64,6 +65,18 @@ func checkRecoveryFiles(path string) error {
 	return nil
 }
 
+func sqliteFileURI(path string) (string, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	path = filepath.ToSlash(absolute)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return (&url.URL{Scheme: "file", Path: path}).String(), nil
+}
+
 // Open opens (and creates if needed) the database at path.
 func Open(path string) (*Store, error) {
 	openDone := startup.Stage("startup.database.open")
@@ -94,7 +107,11 @@ func Open(path string) (*Store, error) {
 	if err := checkRecoveryFiles(path); err != nil {
 		return nil, err
 	}
-	dsn := "file:" + path +
+	location, err := sqliteFileURI(path)
+	if err != nil {
+		return nil, err
+	}
+	dsn := location +
 		"?_txlock=immediate&_pragma=busy_timeout(5000)" +
 		"&_pragma=journal_mode(WAL)" +
 		"&_pragma=foreign_keys(1)" +

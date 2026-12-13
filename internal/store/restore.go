@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,12 +56,11 @@ func restoreSnapshot(source, target string) error {
 	if !info.Mode().IsRegular() || info.Size() == 0 {
 		return errors.New("请选择有效的数据库备份文件")
 	}
-	path := filepath.ToSlash(absolute)
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path
+	location, err := sqliteFileURI(absolute)
+	if err != nil {
+		return err
 	}
-	location := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}
-	db, err := sql.Open("sqlite", location.String())
+	db, err := sql.Open("sqlite", location+"?mode=ro")
 	if err != nil {
 		return err
 	}

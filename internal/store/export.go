@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/url"
-	"path/filepath"
 	"strings"
 )
 
@@ -24,17 +23,15 @@ type NoteExport struct {
 }
 
 func (s *Store) OpenNoteExport(ctx context.Context) (*NoteExport, error) {
-	absolute, err := filepath.Abs(s.path)
+	location, err := sqliteFileURI(s.path)
 	if err != nil {
 		return nil, err
 	}
-	location := url.URL{Scheme: "file", Path: absolute}
 	options := url.Values{}
 	options.Set("mode", "ro")
 	options.Add("_pragma", "query_only(1)")
 	options.Add("_pragma", "busy_timeout(5000)")
-	location.RawQuery = options.Encode()
-	db, err := sql.Open("sqlite", location.String())
+	db, err := sql.Open("sqlite", location+"?"+options.Encode())
 	if err != nil {
 		return nil, err
 	}

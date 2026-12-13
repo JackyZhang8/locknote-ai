@@ -35,7 +35,11 @@ func copyDatabase(db *sql.DB, target string) error {
 		if !ok {
 			return errors.New("SQLite online backup unavailable")
 		}
-		backup, err := source.NewBackup(target)
+		location, err := sqliteFileURI(target)
+		if err != nil {
+			return err
+		}
+		backup, err := source.NewBackup(location)
 		if err != nil {
 			return err
 		}

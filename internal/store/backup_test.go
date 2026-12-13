@@ -1,12 +1,47 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 )
+
+func TestSQLitePathsSurviveReconnectBackupAndExport(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "笔记 #1 %20", "library.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+	note, err := st.CreateNote(NoteInput{Title: "reconnect"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.db.SetMaxIdleConns(0)
+	if _, err := st.GetNote(note.ID); err != nil {
+		t.Fatal(err)
+	}
+	export, err := st.OpenNoteExport(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := export.Close(); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := st.Backup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyBackup(backup); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestSnapshotValidationFailureCleansSidecars(t *testing.T) {
 	st := newTestStore(t)
