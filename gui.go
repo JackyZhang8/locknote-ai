@@ -75,6 +75,8 @@ func (d *desktop) emit(name string, payload any) {
 	}
 }
 
+var hasDesktopSession = func() bool { return true }
+
 // runGUI 是默认入口：打开桌面窗口，同时在本地起一个 HTTP 服务，
 // 让浏览器和 MCP 客户端连同一个库。
 func runGUI(args []string) {
@@ -83,6 +85,10 @@ func runGUI(args []string) {
 	dataDir := flags.String("data", defaultDataDir(), "数据目录")
 	safePlugins := flags.Bool("safe-plugins", false, "禁用全部第三方插件后启动")
 	_ = flags.Parse(args)
+
+	if !hasDesktopSession() {
+		fatal("当前进程没有可用的 macOS Quartz 图形会话，请登录桌面后从访达打开应用；无窗口运行请使用 locknote-ai serve。")
+	}
 
 	dir, err := ensureDir(*dataDir)
 	if err != nil {

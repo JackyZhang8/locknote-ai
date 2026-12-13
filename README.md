@@ -247,6 +247,7 @@ wails build -skipbindings
 - `check-db` 和 `repair-indexes` 支持 `-timeout 45m`，默认 30 分钟。先关闭所有实例。中断修复会回滚未提交事务，保留已经完成的备份。
 - 无法流式写盘时，ZIP 下载限制为 128 MiB。没有流接口且响应长度未知时，只能在浏览器生成 Blob 后检查。超大库请优先使用数据库备份。草稿存储失败时请用「导出当前草稿」保存最新编辑。
 - `go test ./internal/store ./internal/api -run '^$' -bench 'Benchmark(DeepPage|AtomicZIPImport|ExportPipeline)$' -benchtime=1x -count=1` 使用临时库；堆采样不包括原生内存和 WebView。
+- macOS 原生窗口需要当前进程能访问 Quartz 图形会话。若启动时提示会话不可用，请登录桌面后从访达打开应用；SSH 或后台任务可显式运行 `locknote-ai serve`。预检失败会在创建数据目录和启动服务前退出。
 - macOS 登录桌面运行 `node tests/desktop-soak.cjs /path/to/locknote-ai 3600`。使用独立临时库，等待真实首屏标记，每 5 秒写入和搜索合成笔记，采样主进程 RSS，最后终止测试进程并检查数据库。该测试不涵盖 WebView 子进程、未保存的输入或系统休眠。
 
 ## 许可证
