@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"io/fs"
 	"log"
 	"net"
@@ -62,7 +63,8 @@ func New(cfg Config) *Server {
 func (s *Server) Hub() *Hub { return s.hub }
 
 func (s *Server) WatchLibrary() func() {
-	stop, done := make(chan struct{}), make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
 	previous, _ := s.store.DataVersion()
 	go func() {
 		defer close(done)
@@ -70,10 +72,10 @@ func (s *Server) WatchLibrary() func() {
 		defer ticker.Stop()
 		for {
 			select {
-			case <-stop:
+			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				version, err := s.store.DataVersion()
+				version, err := s.store.DataVersionContext(ctx)
 				if err == nil && version != previous {
 					previous = version
 					s.publishEvent(Event{Type: "library.changed"})
@@ -81,7 +83,7 @@ func (s *Server) WatchLibrary() func() {
 			}
 		}
 	}()
-	return func() { close(stop); <-done }
+	return func() { cancel(); <-done }
 }
 
 // Broadcast pushes a note change to every open UI.

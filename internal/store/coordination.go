@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"time"
@@ -29,7 +30,11 @@ func libraryLock(path string, shared, wait bool) (*os.File, error) {
 }
 
 func (s *Store) DataVersion() (int64, error) {
+	return s.DataVersionContext(context.Background())
+}
+
+func (s *Store) DataVersionContext(ctx context.Context) (int64, error) {
 	var version int64
-	err := s.db.QueryRow("PRAGMA data_version").Scan(&version)
+	err := s.db.QueryRowContext(ctx, "PRAGMA data_version").Scan(&version)
 	return version, err
 }

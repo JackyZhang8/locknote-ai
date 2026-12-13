@@ -3,9 +3,37 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
+
+	"locknote-mcp/internal/api"
+	"locknote-mcp/internal/store"
 )
+
+func TestBackgroundStopsAreConcurrentAndIdempotent(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	t.Setenv("LOCKNOTE_BACKUP_DIR", t.TempDir())
+	server := api.New(api.Config{Store: st})
+	stopWatch, stopBackups := server.WatchLibrary(), startBackups(st)
+	var group sync.WaitGroup
+	for range 12 {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			stopWatch()
+			stopBackups()
+		}()
+	}
+	group.Wait()
+	stopWatch()
+	stopBackups()
+}
 
 func TestConcurrentShutdownCancelsOverdueWriteAndWaitsForCleanup(t *testing.T) {
 	started, cancelled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})

@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -127,7 +128,7 @@ func startBackups(st *store.Store) func() {
 			}
 		}
 	}()
-	return func() { close(stop); <-done }
+	return sync.OnceFunc(func() { close(stop); <-done })
 }
 
 func runServe(args []string) {
