@@ -1,7 +1,9 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -199,5 +201,22 @@ func TestMaintenanceDetectsRelationTextAndInertTriggers(t *testing.T) {
 		if err := st.CheckDatabase(); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+func TestMaintenanceCancellation(t *testing.T) {
+	st := newTestStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := st.checkDatabaseContext(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if backup, err := st.repairIndexesContext(ctx); backup != "" || !errors.Is(err, context.Canceled) {
+		t.Fatal(backup, err)
+	}
+	if _, err := MaintainDatabaseContext(ctx, st.Path(), true); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if err := st.CheckDatabase(); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	_ "embed"
 	"fmt"
@@ -72,21 +73,21 @@ DROP TRIGGER IF EXISTS trg_notes_fts_delete;
 DROP TRIGGER IF EXISTS trg_notes_fts_update;
 `
 
-func hasRelationTriggers(db noteReader) (bool, error) {
-	return matchingTriggers(db, materialisedTriggersSQL, 6, `SELECT sql FROM sqlite_master WHERE type='trigger' AND (
+func hasRelationTriggers(ctx context.Context, db contextQuerier) (bool, error) {
+	return matchingTriggers(ctx, db, materialisedTriggersSQL, 6, `SELECT sql FROM sqlite_master WHERE type='trigger' AND (
 		(tbl_name='note_tags' AND name IN ('trg_note_tags_insert','trg_note_tags_delete')) OR
 		(tbl_name='tags' AND name='trg_tags_rename') OR
 		(tbl_name='notes' AND name IN ('trg_notes_live_change','trg_notes_insert_counts','trg_notes_delete_counts'))
 	)`)
 }
 
-func hasFTSTriggers(db noteReader) (bool, error) {
-	return matchingTriggers(db, ftsTriggersSQL, 3, `SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name='notes'
+func hasFTSTriggers(ctx context.Context, db contextQuerier) (bool, error) {
+	return matchingTriggers(ctx, db, ftsTriggersSQL, 3, `SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name='notes'
 		AND name IN ('trg_notes_fts_insert', 'trg_notes_fts_delete', 'trg_notes_fts_update')`)
 }
 
-func matchingTriggers(db noteReader, definitions string, expected int, query string) (bool, error) {
-	rows, err := db.Query(query)
+func matchingTriggers(ctx context.Context, db contextQuerier, definitions string, expected int, query string) (bool, error) {
+	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
 		return false, err
 	}
@@ -124,7 +125,7 @@ func installIndexes(tx *sql.Tx, needRebuild bool) (bool, error) {
 		return false, fmt.Errorf("store: create fts: %w", ftsErr)
 	}
 	ftsEnabled := ftsErr == nil
-	complete, err := hasRelationTriggers(tx)
+	complete, err := hasRelationTriggers(context.Background(), tx)
 	if err != nil {
 		return false, err
 	}
@@ -134,7 +135,7 @@ func installIndexes(tx *sql.Tx, needRebuild bool) (bool, error) {
 	// postings with notes. A stale posting list can make subsequent writes fail
 	// with SQLITE_CORRUPT_VTAB (267), even when every source row is intact.
 	if ftsEnabled {
-		complete, err := hasFTSTriggers(tx)
+		complete, err := hasFTSTriggers(context.Background(), tx)
 		if err != nil {
 			return false, err
 		}
@@ -143,7 +144,7 @@ func installIndexes(tx *sql.Tx, needRebuild bool) (bool, error) {
 	// Posting validation belongs to explicit maintenance, not every startup.
 
 	if needRebuild {
-		return ftsEnabled, rebuildIndexes(tx, ftsEnabled)
+		return ftsEnabled, rebuildIndexes(context.Background(), tx, ftsEnabled)
 	}
 	if _, err := tx.Exec(materialisedTriggersSQL); err != nil {
 		return false, fmt.Errorf("store: install materialised triggers: %w", err)
@@ -165,23 +166,23 @@ func (s *Store) RebuildIndexes() error {
 		return err
 	}
 	defer tx.Rollback()
-	if err := rebuildIndexes(tx, s.ftsEnabled); err != nil {
+	if err := rebuildIndexes(context.Background(), tx, s.ftsEnabled); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func rebuildIndexes(tx *sql.Tx, ftsEnabled bool) error {
+func rebuildIndexes(ctx context.Context, tx *sql.Tx, ftsEnabled bool) error {
 	for _, statement := range []string{dropTriggersSQL, rebuildStatementsSQL, materialisedTriggersSQL} {
-		if _, err := tx.Exec(statement); err != nil {
+		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			return fmt.Errorf("store: rebuild materialised indexes: %w", err)
 		}
 	}
 	if ftsEnabled {
-		if _, err := tx.Exec("INSERT INTO notes_fts(notes_fts) VALUES('rebuild')"); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO notes_fts(notes_fts) VALUES('rebuild')"); err != nil {
 			return fmt.Errorf("store: rebuild fts: %w", err)
 		}
-		if _, err := tx.Exec(ftsTriggersSQL); err != nil {
+		if _, err := tx.ExecContext(ctx, ftsTriggersSQL); err != nil {
 			return fmt.Errorf("store: reinstall fts triggers: %w", err)
 		}
 	}

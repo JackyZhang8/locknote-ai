@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -12,6 +13,10 @@ import (
 
 // Maintenance avoids migrations, seeding and implicit index repair.
 func openMaintenance(path string) (*Store, error) {
+	return openMaintenanceContext(context.Background(), path)
+}
+
+func openMaintenanceContext(ctx context.Context, path string) (*Store, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -29,13 +34,13 @@ func openMaintenance(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	if err = db.Ping(); err != nil {
+	if err = db.PingContext(ctx); err != nil {
 		db.Close()
 		return nil, err
 	}
 	st := &Store{db: db, path: path}
 	var count int
-	if err = db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='notes_fts'").Scan(&count); err != nil {
+	if err = db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='notes_fts'").Scan(&count); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -45,23 +50,35 @@ func openMaintenance(path string) (*Store, error) {
 
 // Stop the application and other database writers before maintenance.
 func MaintainDatabase(path string, repair bool) (string, error) {
+	return MaintainDatabaseContext(context.Background(), path, repair)
+}
+
+func MaintainDatabaseContext(ctx context.Context, path string, repair bool) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	lease, err := libraryLock(path+".active.lock", false, false)
 	if err != nil {
 		return "", err
 	}
 	defer lease.Close()
-	st, err := openMaintenance(path)
+	st, err := openMaintenanceContext(ctx, path)
 	if err != nil {
 		return "", err
 	}
 	defer st.Close()
 	if repair {
-		return st.RepairIndexesWithBackup()
+		return st.repairIndexesContext(ctx)
 	}
-	return "", st.CheckDatabase()
+	return "", st.checkDatabaseContext(ctx)
 }
+
 func (s *Store) checkTables() error {
-	rows, err := s.db.Query("PRAGMA integrity_check")
+	return checkTablesContext(context.Background(), s.db)
+}
+
+func checkTablesContext(ctx context.Context, db contextQuerier) error {
+	rows, err := db.QueryContext(ctx, "PRAGMA integrity_check")
 	if err != nil {
 		return err
 	}
@@ -84,7 +101,7 @@ func (s *Store) checkTables() error {
 	if len(problems) > 0 {
 		return errors.New(strings.Join(problems, "; "))
 	}
-	rows, err = s.db.Query("PRAGMA foreign_key_check")
+	rows, err = db.QueryContext(ctx, "PRAGMA foreign_key_check")
 	if err != nil {
 		return err
 	}
@@ -101,16 +118,29 @@ func (s *Store) checkTables() error {
 }
 
 func (s *Store) CheckDatabase() error {
-	if err := s.checkTables(); err != nil {
+	return s.checkDatabaseContext(context.Background())
+}
+
+func (s *Store) checkDatabaseContext(ctx context.Context) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	if complete, err := hasRelationTriggers(s.db); err != nil {
+	defer tx.Rollback()
+	return validateDatabase(ctx, tx, s.ftsEnabled)
+}
+
+func validateDatabase(ctx context.Context, tx *sql.Tx, ftsEnabled bool) error {
+	if err := checkTablesContext(ctx, tx); err != nil {
+		return err
+	}
+	if complete, err := hasRelationTriggers(ctx, tx); err != nil {
 		return err
 	} else if !complete {
 		return errors.New("note relationship triggers are missing")
 	}
 	var drift bool
-	if err := s.db.QueryRow(`SELECT EXISTS(
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(
 		SELECT 1 FROM notebooks nb WHERE nb.note_count <> (
 			SELECT count(*) FROM notes n WHERE n.notebook_id=nb.id AND n.deleted_at IS NULL)
 	) OR EXISTS(
@@ -131,20 +161,27 @@ func (s *Store) CheckDatabase() error {
 	if drift {
 		return errors.New("notebook or tag relations are inconsistent; rebuild indexes")
 	}
-	if !s.ftsEnabled {
+	if !ftsEnabled {
 		return errors.New("full-text index is missing")
 	}
-	if complete, err := hasFTSTriggers(s.db); err != nil {
+	if complete, err := hasFTSTriggers(ctx, tx); err != nil {
 		return err
 	} else if !complete {
 		return errors.New("full-text synchronization triggers are missing or inconsistent")
 	}
-	if _, err := s.db.Exec("INSERT INTO notes_fts(notes_fts,rank) VALUES('integrity-check',1)"); err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO notes_fts(notes_fts,rank) VALUES('integrity-check',1)"); err != nil {
 		return fmt.Errorf("full-text integrity failed: %w", err)
 	}
 	return nil
 }
 func (s *Store) RepairIndexesWithBackup() (string, error) {
+	return s.repairIndexesContext(context.Background())
+}
+
+func (s *Store) repairIndexesContext(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	backup := filepath.Join(filepath.Dir(s.path), filepath.Base(s.path)+".backup-"+time.Now().UTC().Format("20060102T150405.000000000"))
 	file, err := os.OpenFile(backup, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
@@ -152,26 +189,26 @@ func (s *Store) RepairIndexesWithBackup() (string, error) {
 	}
 	file.Close()
 	// VACUUM INTO includes committed WAL pages in a consistent SQLite snapshot.
-	if _, err = s.db.Exec("VACUUM INTO ?", backup); err != nil {
-		return backup, fmt.Errorf("backup failed; repair not started: %w", err)
+	if _, err = s.db.ExecContext(ctx, "VACUUM INTO ?", backup); err != nil {
+		return "", errors.Join(fmt.Errorf("backup failed; repair not started: %w", err), os.Remove(backup))
 	}
-	tx, err := s.db.Begin()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return backup, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec(ftsSchemaSQL); err != nil {
+	if _, err = tx.ExecContext(ctx, ftsSchemaSQL); err != nil {
 		return backup, err
 	}
-	if err = rebuildIndexes(tx, true); err != nil {
+	if err = rebuildIndexes(ctx, tx, true); err != nil {
 		return backup, err
 	}
-	if _, err = tx.Exec("INSERT INTO notes_fts(notes_fts,rank) VALUES('integrity-check',1)"); err != nil {
-		return backup, fmt.Errorf("full-text integrity failed: %w", err)
+	if err = validateDatabase(ctx, tx, true); err != nil {
+		return backup, err
 	}
 	if err = tx.Commit(); err != nil {
 		return backup, err
 	}
 	s.ftsEnabled = true
-	return backup, s.CheckDatabase()
+	return backup, nil
 }

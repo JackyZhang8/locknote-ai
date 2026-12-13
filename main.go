@@ -425,8 +425,16 @@ func runRecovery(command string, args []string) {
 func runMaintenance(command string, args []string) {
 	flags := flag.NewFlagSet(command, flag.ExitOnError)
 	dir := flags.String("data", defaultDataDir(), "data directory; close all app processes first")
+	timeout := flags.Duration("timeout", 30*time.Minute, "maintenance deadline, for example 45m")
 	_ = flags.Parse(args)
-	backup, err := store.MaintainDatabase(filepath.Join(*dir, "locknote.db"), command == "repair-indexes")
+	if *timeout <= 0 {
+		fatal("-timeout must be positive")
+	}
+	interrupt, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(interrupt, *timeout)
+	defer cancel()
+	backup, err := store.MaintainDatabaseContext(ctx, filepath.Join(*dir, "locknote.db"), command == "repair-indexes")
 	if backup != "" {
 		fmt.Println("Backup:", backup)
 	}
