@@ -293,7 +293,7 @@ export function startWorkspace() {
     toast: message => toast(message), handleChange: change => handleChange(change)
   });
 
-  const { scheduleSave, performSave } = createAutosave({
+  const { scheduleSave, performSave, disposeAutosave } = createAutosave({
     state, writes, $, tr, fmt, dateLabel, api, hasUnsaved, persistDraft, clearSavedDraft,
     flushSave, reportActionError, pluginRequest, pluginEvent, updateWordCount, showDraftDownload,
     toast: (...args) => toast(...args), openForm: options => openForm(options), closeForm: () => closeForm(),
@@ -367,10 +367,12 @@ export function startWorkspace() {
   /* ------------------------------------------------------------ listeners */
 
   function bind() {
+    const listeners = new AbortController();
+    const { signal } = listeners;
     bindDraftDownload();
-    bindNoteTags();
+    bindNoteTags(signal);
 
-    bindContextMenu({ openNotebookMenu, openTagMenu, openNoteMenu });
+    bindContextMenu({ openNotebookMenu, openTagMenu, openNoteMenu, signal });
     bindForms();
 
     document.addEventListener('click', function (e) {
@@ -401,12 +403,12 @@ export function startWorkspace() {
 
       var ins = e.target.closest('[data-insert]');
       if (ins instanceof HTMLElement) { insertMarkdown(ins.dataset.insert); return; }
-    });
+    }, { signal });
 
-    document.addEventListener('keydown', handleShortcut);
+    document.addEventListener('keydown', handleShortcut, { signal });
 
     $('search').addEventListener('focus', function () { state.searchActive = true; renderLibrary(); });
-    bindNoteList();
+    const releaseList = bindNoteList(signal);
 
     const releaseViewport = window.LNWindowControls.observeViewport($('rows'), function () {
       renderListWindow();
@@ -489,15 +491,15 @@ export function startWorkspace() {
       if (event.target instanceof Element && event.target.closest('[data-plugin-drop]')) return;
       if (Array.prototype.indexOf.call(event.dataTransfer.types, 'Files') < 0) return;
       event.preventDefault(); dragDepth++; document.body.classList.add('file-drop-active');
-    });
-    document.addEventListener('dragover', function (event) { if (Array.prototype.indexOf.call(event.dataTransfer.types, 'Files') >= 0) event.preventDefault(); });
-    document.addEventListener('dragleave', function () { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('file-drop-active'); } });
+    }, { signal });
+    document.addEventListener('dragover', function (event) { if (Array.prototype.indexOf.call(event.dataTransfer.types, 'Files') >= 0) event.preventDefault(); }, { signal });
+    document.addEventListener('dragleave', function () { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('file-drop-active'); } }, { signal });
     document.addEventListener('drop', function (event) {
       if (event.target instanceof Element && event.target.closest('[data-plugin-drop]')) { dragDepth = 0; document.body.classList.remove('file-drop-active'); return; }
       if (!event.dataTransfer.files.length) return;
       event.preventDefault(); dragDepth = 0; document.body.classList.remove('file-drop-active');
       importNoteFiles(Array.prototype.slice.call(event.dataTransfer.files));
-    });
+    }, { signal });
     $('emptyTrash').addEventListener('click', function () {
       openForm({
         title: tr('清空回收站'), mode: 'confirm', danger: true, confirmText: tr('清空'),
@@ -531,6 +533,11 @@ export function startWorkspace() {
       });
     });
     return () => {
+      listeners.abort();
+      invalidateSelection();
+      clearTimeout(toastTimer);
+      disposeAutosave();
+      releaseList();
       releaseEditor();
       releaseViewport();
     };

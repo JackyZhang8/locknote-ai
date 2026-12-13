@@ -84,12 +84,18 @@ export function createNoteList({
   }
 
   // 首屏内容不足以撑满列表时自动补几批，避免滚动条不出现导致无法继续加载。
+  let fillTimer = null;
+  let disposed = false;
   function ensureFilled() {
+    if (disposed) return;
     var rows = $('rows');
     if (!rows || !state.hasMore || state.loading || state.loadingMore) return;
     if (rows.scrollHeight > rows.clientHeight + LOAD_AHEAD) return;
     loadMoreNotes().then(function (added) {
-      if (added) setTimeout(ensureFilled, 0);
+      if (added && !disposed) {
+        clearTimeout(fillTimer);
+        fillTimer = setTimeout(ensureFilled, 0);
+      }
     });
   }
 
@@ -198,7 +204,7 @@ export function createNoteList({
     return '';
   }
 
-  function bindNoteList() {
+  function bindNoteList(signal) {
     $('search').addEventListener('keydown', function (event) {
       if (event.isComposing) return;
       var notes = virtualModel.notes;
@@ -219,7 +225,7 @@ export function createNoteList({
         event.preventDefault(); event.stopPropagation(); clearTimeout(searchTimer);
         keyboardIndex = -1; $('search').value = ''; state.query = ''; loadNotes({ keepSelection: true }); $('search').blur();
       }
-    });
+    }, { signal });
     var searchTimer;
     $('search').addEventListener('input', function (e) {
       clearTimeout(searchTimer);
@@ -229,22 +235,28 @@ export function createNoteList({
         state.query = v.trim();
         loadNotes({ keepSelection: true });
       }, 220);
-    });
+    }, { signal });
 
     $('sort').addEventListener('change', function (e) {
       state.sort = e.target.value;
       loadNotes({ keepSelection: true });
-    });
+    }, { signal });
 
     // 列表懒加载：滚动接近底部（或点击底部提示）时追加下一批。
     $('rows').addEventListener('scroll', function () {
       queueListWindow();
       var el = $('rows');
       if (el.scrollTop + el.clientHeight >= el.scrollHeight - LOAD_AHEAD) loadMoreNotes();
-    }, { passive: true });
+    }, { passive: true, signal });
     $('rows').addEventListener('click', function (e) {
       if (e.target.closest('#listMore')) loadMoreNotes();
-    });
+    }, { signal });
+    return () => {
+      disposed = true;
+      clearTimeout(searchTimer);
+      clearTimeout(fillTimer);
+      if (listFrame !== null) window.cancelAnimationFrame(listFrame);
+    };
   }
 
   return { loadNotes, renderList, renderListWindow, bindNoteList };

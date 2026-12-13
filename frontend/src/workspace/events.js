@@ -11,6 +11,7 @@ export function createWorkspaceEvents({
   var refreshRetry = null;
   var retryDelay = 1000;
   let paused = false;
+  let generation = 0;
   var queueChangeRefresh = window.LNListPerformance.createQueue(refreshChanges);
   function retryChangesLater() {
     if (paused || refreshRetry !== null) return;
@@ -27,6 +28,7 @@ export function createWorkspaceEvents({
       return Promise.resolve();
     }
     var ids = changedNoteIds;
+    const current = generation;
     var imported = importedNotesChanged;
     var aiChange = latestAIChange;
     var pluginChanges = Array.from(pendingPluginChanges.values());
@@ -39,15 +41,18 @@ export function createWorkspaceEvents({
     changedNoteIds = new Set();
     importedNotesChanged = false;
     return refreshAll({ keepSelection: true, retryChanges: true }).then(function () {
+      if (generation !== current) return;
       var selected = state.note && state.note.id;
       var token = selectionVersion();
       if (selected && (imported || ids.has(selected))) {
         return api('/notes/' + selected).then(function (note) {
+          if (generation !== current) return;
           if (token === selectionVersion() && state.selectedId === selected && state.note && state.note.id === selected &&
               state.note.version <= note.version && !hasUnsaved() && !writes.saving && !writes.external) {
             state.note = note; renderEditor();
           }
         }, function (err) {
+          if (generation !== current) return;
           if (err.status !== 404) throw err;
           if (token === selectionVersion() && state.selectedId === selected && !hasUnsaved() && !writes.saving && !writes.external) {
             state.selectedId = null;
@@ -57,6 +62,7 @@ export function createWorkspaceEvents({
         });
       }
     }).then(function () {
+      if (generation !== current) return;
       clearTimeout(refreshRetry);
       refreshRetry = null;
       retryDelay = 1000;
@@ -64,6 +70,7 @@ export function createWorkspaceEvents({
       pluginChanges.forEach(notifyPlugin);
       if ($('drawer').classList.contains('show') && state.tab === 'activity') return loadActivity();
     }, function (err) {
+      if (generation !== current) return;
       pluginChanges.filter(function (change) { return change.type === 'note.deleted'; }).forEach(notifyPlugin);
       ids.forEach(function (id) { changedNoteIds.add(id); });
       importedNotesChanged = importedNotesChanged || imported;
@@ -90,6 +97,8 @@ export function createWorkspaceEvents({
   var stopEvents = null;
   function disconnectEvents() {
     paused = true;
+    generation++;
+    queueChangeRefresh.cancel?.();
     if (stopEvents) stopEvents();
     stopEvents = null;
     clearTimeout(refreshRetry);
@@ -100,10 +109,11 @@ export function createWorkspaceEvents({
   function connectEvents() {
     paused = false;
     if (stopEvents) return;
+    const current = generation;
     if (window.runtime && window.runtime.EventsOn) {
       $('mcpStatus').classList.remove('offline');
       stopEvents = window.runtime.EventsOn('locknote:change', function (data) {
-        if (data) handleChange(data);
+        if (current === generation && data) handleChange(data);
       });
       return;
     }
@@ -111,14 +121,17 @@ export function createWorkspaceEvents({
     var es = new window.EventSource('/api/events');
     stopEvents = function () { es.close(); };
     es.addEventListener('ready', function () {
+      if (current !== generation) return;
       $('mcpStatus').classList.remove('offline');
     });
     es.addEventListener('change', function (e) {
+      if (current !== generation) return;
       var data;
       try { data = JSON.parse(e.data); } catch (err) { return; }
-      handleChange(data);
+      if (data && typeof data.type === 'string') handleChange(data);
     });
     es.onerror = function () {
+      if (current !== generation) return;
       $('mcpStatus').classList.add('offline');
     };
   }

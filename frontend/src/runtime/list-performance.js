@@ -35,7 +35,7 @@
       }
     };
   }
-  function createQueue(run, schedule) {
+  function createQueue(run, schedule, unschedule) {
     schedule = schedule || function (fn) { return setTimeout(fn, 250); };
     var pending = false, running = false, timer = null;
     function arm() {
@@ -49,7 +49,13 @@
         });
       });
     }
-    return function () { pending = true; arm(); };
+    function enqueue() { pending = true; arm(); }
+    enqueue.cancel = function () {
+      pending = false;
+      if (timer !== null) (unschedule || clearTimeout)(timer);
+      timer = null;
+    };
+    return enqueue;
   }
   var api = { createModel: createModel, createQueue: createQueue };
   root.LNListPerformance = api;

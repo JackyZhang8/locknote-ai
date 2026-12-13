@@ -32,3 +32,18 @@ test('event bursts merge and changes during refresh cause exactly one trailing p
   tasks.shift()();assert.equal(calls,2);assert.equal(maxActive,1);
   finish();await new Promise(setImmediate);assert.equal(tasks.length,0);
 });
+test('cancelling a queued refresh drops pending work and allows reuse', async () => {
+  const scheduled = new Map();
+  let calls = 0;
+  const queue = createQueue(() => { calls++; }, callback => {
+    scheduled.set(callback, callback);
+    return callback;
+  }, handle => scheduled.delete(handle));
+  queue();
+  queue.cancel();
+  assert.equal(scheduled.size, 0);
+  queue();
+  scheduled.keys().next().value();
+  await Promise.resolve();
+  assert.equal(calls, 1);
+});

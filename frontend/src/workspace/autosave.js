@@ -4,6 +4,7 @@ export function createAutosave({
   pluginEvent, updateWordCount, renderList, showDraftDownload
 }) {
   var retrySaveTimer = null, saveAttempts = 0, saveOwner = null;
+  let disposed = false;
   function resetSavePhase(note) {
     clearTimeout(retrySaveTimer);
     retrySaveTimer = null;
@@ -12,7 +13,7 @@ export function createAutosave({
     state.savePhase = 'clean';
   }
   function scheduleSave() {
-    if (!state.note || state.note.deletedAt) return;
+    if (disposed || !state.note || state.note.deletedAt) return;
     if (saveOwner !== state.note.id) resetSavePhase(state.note);
     persistDraft();
     if (state.savePhase === 'conflict' && hasUnsaved()) return;
@@ -124,7 +125,7 @@ export function createAutosave({
         clearSaveTimers();
         var transient = err.networkFailure && err.name === 'TypeError' || [502, 503, 504].includes(err.status) ||
           (err.status === 500 && !err.code);
-        if (!pluginSource && transient && saveAttempts < 5 && state.note === n && hasUnsaved()) {
+        if (!disposed && !pluginSource && transient && saveAttempts < 5 && state.note === n && hasUnsaved()) {
           var seconds = Math.pow(2, saveAttempts++);
           state.savePhase = 'retrying';
           $('saveState').textContent = fmt('保存失败，{0} 秒后重试', seconds);
@@ -145,5 +146,12 @@ export function createAutosave({
       });
   }
 
-  return { scheduleSave, performSave };
+  function disposeAutosave() {
+    disposed = true;
+    clearSaveTimers();
+    clearTimeout(retrySaveTimer);
+    retrySaveTimer = null;
+  }
+
+  return { scheduleSave, performSave, disposeAutosave };
 }

@@ -71,7 +71,7 @@ export function createNoteTags({
     });
   }
 
-  function bindNoteTags() {
+  function bindNoteTags(signal) {
     $('addNoteTag').addEventListener('click', function () {
       var open = $('noteTagPicker').classList.contains('hidden');
       $('noteTagPicker').classList.toggle('hidden', !open);
@@ -97,7 +97,7 @@ export function createNoteTags({
     });
     document.addEventListener('click', function (event) {
       if (!event.target.closest('#noteTagControl')) closeTagPicker();
-    });
+    }, { signal });
   }
 
   return { renderNoteTags, closeTagPicker, bindNoteTags };
