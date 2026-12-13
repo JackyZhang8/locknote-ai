@@ -405,9 +405,9 @@ test('copying a draft keeps changes written by another window during the request
   storage.setItem(key, JSON.stringify(draft));
   const drafts = createDrafts({
     state: { system: { dbPath: 'db' } }, window: { localStorage: storage }, tr: text => text,
-    api: async () => {
+    api: async (_, {body}) => {
       storage.setItem(key, JSON.stringify({ ...draft, content: 'second' }));
-      return { id: 'copy' };
+      return { ...body, id: 'copy', version:1 };
     }
   });
   await drafts.recoverDraft(drafts.recoveryDrafts()[0], 'copy');
@@ -473,7 +473,7 @@ test('recovery checks the original version and never discards a changed draft', 
   const {app} = await draftHarness(storage, async (url, init) => {
     requests.push(init.body);
     if (init.method === 'PATCH') throw Object.assign(new Error('changed'), { status: 409 });
-    return {id:'copy'};
+    return {...init.body, id:'copy', version:1};
   });
   app.state.system = prior.app.state.system;
   const draft = app.recoveryDrafts()[0];
@@ -995,4 +995,21 @@ test('long-running workspace coalesces 50000 changes and releases 1000 paused qu
   events.disconnectEvents();
   assert.equal(subscriptions, 0);
   assert.equal(jobs.size, 0);
+});
+test('recovery keeps the draft until the server confirms the exact write', async () => {
+  const storage = draftStorage();
+  storage.setItem('locknote.draft.v1:db:old:n', JSON.stringify({noteId:'n', title:'Title', content:'draft', baseVersion:4}));
+  let response;
+  const {app} = await draftHarness(storage, async () => response);
+  app.state.system = {dbPath:'db'};
+  const [draft] = app.recoveryDrafts();
+  const saved = {id:'n', title:'Title', content:'draft', version:5};
+  for (const invalid of [{version:4}, {content:'other'}, {deletedAt:'today'}, {title:'other'}]) {
+    response = {...saved, ...invalid};
+    await assert.rejects(app.recoverDraft(draft, 'restore'), /服务器响应格式无效/);
+    assert.equal(storage.length, 1);
+  }
+  response = saved;
+  await app.recoverDraft(draft, 'restore');
+  assert.equal(storage.length, 0);
 });

@@ -64,18 +64,23 @@ export function createDrafts({
       throw new Error(tr('草稿已变化，请重新打开恢复窗口。'));
     }
     var saved;
+    let title = draft.title;
     if (action === 'restore') {
       if (draft.plugin || writes.saving || writes.external || hasUnsaved()) throw new Error(tr('请先另存为副本'));
       saved = await api('/notes/' + encodeURIComponent(draft.noteId) + '?checkpoint=true', {
         method: 'PATCH', body: { expectedVersion: draft.baseVersion, title: draft.title, content: draft.content }
       });
     } else if (action === 'copy') {
+      title = (draft.title || tr('未命名笔记')) + tr('（副本）');
       saved = await api('/notes', { method: 'POST', body: {
-        title: (draft.title || tr('未命名笔记')) + tr('（副本）'), content: draft.content
+        title, content: draft.content
       } });
     } else if (action !== 'discard') return;
     if (action !== 'discard' && (typeof saved?.id !== 'string' || !saved.id ||
-        (action === 'restore' ? saved.id !== draft.noteId || !!saved.deletedAt : saved.id === draft.noteId))) {
+        saved.deletedAt || saved.content !== draft.content || typeof saved.title !== 'string' ||
+        (title.trim() && saved.title !== title.trim()) ||
+        (action === 'restore' ? saved.id !== draft.noteId || saved.version !== draft.baseVersion + 1
+          : saved.id === draft.noteId || saved.version !== 1))) {
       throw new Error(tr('服务器响应格式无效'));
     }
     if (storage.getItem(draft.key) === draft.raw) storage.removeItem(draft.key);
