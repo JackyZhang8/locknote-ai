@@ -1,11 +1,30 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 )
+
+func TestSnapshotValidationFailureCleansSidecars(t *testing.T) {
+	st := newTestStore(t)
+	dir := t.TempDir()
+	failure := errors.New("validation failed")
+	err := snapshot(st.db, filepath.Join(dir, "backup.db"), func(candidate *Store) error {
+		if err := os.WriteFile(candidate.Path()+"-journal", nil, 0600); err != nil {
+			return err
+		}
+		return failure
+	})
+	if !errors.Is(err, failure) {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("snapshot leftovers: %v, err=%v", entries, err)
+	}
+}
 
 func TestMigrationRequiresSnapshotAndRejectsFutureVersion(t *testing.T) {
 	st := newTestStore(t)

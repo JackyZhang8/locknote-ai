@@ -39,7 +39,10 @@ func copyDatabase(db *sql.DB, target string) error {
 		if err != nil {
 			return err
 		}
-		_, err = backup.Step(-1)
+		more, err := backup.Step(-1)
+		if err == nil && more {
+			err = errors.New("SQLite 备份尚有未复制的数据页")
+		}
 		return errors.Join(err, backup.Finish())
 	})
 }
@@ -49,13 +52,13 @@ func snapshot(db *sql.DB, target string, check func(*Store) error) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(dir, ".snapshot-*")
+	stage, err := os.MkdirTemp(dir, ".snapshot-*")
 	if err != nil {
 		return err
 	}
-	path := file.Name()
-	defer os.Remove(path)
-	if err := file.Close(); err != nil {
+	defer os.RemoveAll(stage)
+	path := filepath.Join(stage, "snapshot.db")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
 		return err
 	}
 	if err := copyDatabase(db, path); err != nil {
@@ -65,7 +68,11 @@ func snapshot(db *sql.DB, target string, check func(*Store) error) error {
 	if err != nil {
 		return err
 	}
-	if _, err = st.db.Exec("PRAGMA journal_mode=DELETE"); err == nil {
+	var mode string
+	if err = st.db.QueryRow("PRAGMA journal_mode=DELETE").Scan(&mode); err == nil && mode != "delete" {
+		err = fmt.Errorf("备份未切换至独立文件模式：%s", mode)
+	}
+	if err == nil {
 		err = check(st)
 	}
 	if err := errors.Join(err, st.Close()); err != nil {
