@@ -615,3 +615,42 @@ func TestMissingRelationTriggerRepairsCountsOnReopen(t *testing.T) {
 		t.Fatalf("ids=%q err=%v", ids, err)
 	}
 }
+func TestTrashPageUsesOrderedPartialIndex(t *testing.T) {
+	assertOrderedIndex(t, "idx_notes_trash_page", listNoteSelect+` WHERE n.deleted_at IS NOT NULL
+        ORDER BY n.pinned DESC, n.deleted_at DESC, n.rowid ASC LIMIT ? OFFSET ?`, 50, 10000)
+}
+
+func TestListTiedPagesAndPastEnd(t *testing.T) {
+	st := newCleanV3Store(t)
+	var ids []string
+	for index := 0; index < 7; index++ {
+		note, err := st.CreateNote(NoteInput{Title: "same", Content: "same"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, note.ID)
+	}
+	if _, err := st.db.Exec(`UPDATE notes SET created_at='2026-01-01', updated_at='2026-01-01'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, order := range []string{"updated", "created", "title", "words"} {
+		for offset := 0; offset < len(ids); offset += 2 {
+			page, total, err := st.ListNotes(ListFilter{Sort: order, Limit: 2, Offset: offset})
+			if err != nil || total != len(ids) || len(page) != min(2, total-offset) {
+				t.Fatalf("page %s/%d: %v %d %v", order, offset, page, total, err)
+			}
+			for index, note := range page {
+				if note.ID != ids[offset+index] {
+					t.Fatalf("unstable order %s at %d", order, offset+index)
+				}
+			}
+		}
+	}
+	if _, err := st.db.Exec(`DROP TABLE note_excerpts`); err != nil {
+		t.Fatal(err)
+	}
+	page, total, err := st.ListNotes(ListFilter{Offset: 1000000})
+	if err != nil || total != len(ids) || page == nil || len(page) != 0 {
+		t.Fatal(page, total, err)
+	}
+}

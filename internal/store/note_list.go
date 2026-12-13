@@ -26,6 +26,7 @@ func (s *Store) listNotes(ctx context.Context, f ListFilter, bodyBudget int) ([]
 	if f.Limit > 500 {
 		f.Limit = 500
 	}
+	f.Offset = max(0, f.Offset)
 
 	where := []string{}
 	args := []any{}
@@ -100,6 +101,9 @@ func (s *Store) listNotes(ctx context.Context, f ListFilter, bodyBudget int) ([]
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM notes n`+clause, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
+	if f.Offset >= total {
+		return []*Note{}, total, nil
+	}
 
 	order := "n.updated_at DESC"
 	switch f.Sort {
@@ -118,7 +122,7 @@ func (s *Store) listNotes(ctx context.Context, f ListFilter, bodyBudget int) ([]
 	if f.WithBody {
 		projection = listBodySelect
 	}
-	q := projection + clause + " ORDER BY n.pinned DESC, " + order + " LIMIT ? OFFSET ?"
+	q := projection + clause + " ORDER BY n.pinned DESC, " + order + ", n.rowid ASC LIMIT ? OFFSET ?"
 	args = append(args, f.Limit, f.Offset)
 
 	rows, err := s.db.QueryContext(ctx, q, args...)
@@ -127,7 +131,7 @@ func (s *Store) listNotes(ctx context.Context, f ListFilter, bodyBudget int) ([]
 	}
 	defer rows.Close()
 
-	capacity := min(f.Limit, total)
+	capacity := min(f.Limit, total-f.Offset)
 	notes := make([]*Note, 0, capacity)
 	ids := make([]string, 0, capacity)
 	for rows.Next() {
