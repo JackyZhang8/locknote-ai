@@ -1,14 +1,21 @@
-export async function readBackup(response, total, progress, incomplete, writer = null, signal = null) {
+export async function readBackup(response, total, progress, incomplete, writer = null, signal = null, bufferLimit = 128 << 20) {
   const chunks = [];
   let received = 0;
   let tail = new Uint8Array(0);
   const reader = response.body?.getReader?.();
+  function checkSize(bytes) {
+    if ((!reader || !writer) && bytes > bufferLimit) {
+      throw Object.assign(new Error('Backup exceeds buffer limit'), {code:'backup_too_large'});
+    }
+  }
   try {
+    checkSize(total);
     if (reader) {
       while (true) {
         const part = await reader.read();
         if (part.done) break;
         signal?.throwIfAborted?.();
+        checkSize(received + part.value.byteLength);
         if (writer) {
           const suffix = part.value.subarray(-22);
           const next = new Uint8Array(Math.min(22, tail.length + suffix.length));
@@ -25,6 +32,7 @@ export async function readBackup(response, total, progress, incomplete, writer =
     } else {
       const body = await response.blob();
       received = body.size;
+      checkSize(received);
       if (writer) {
         tail = new Uint8Array(await body.slice(-22).arrayBuffer());
         await writer.write(body);

@@ -91,6 +91,7 @@
     '已取消导出': 'Export cancelled',
     '导出失败 {0}': 'Export failed ({0})',
     '导出失败': 'Export failed',
+    '备份超过 128 MiB，请改用数据库备份或支持流式保存的浏览器。': 'Backup exceeds 128 MiB. Use a database backup or a browser with streaming file support.',
     '备份文件不完整，请重新导出': 'Incomplete backup. Export again.',
 
     '更换': 'Replace',

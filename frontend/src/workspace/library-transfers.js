@@ -125,7 +125,7 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
       if (cancelled) return;
       controller?.abort();
       close();
-      toast(err.message || tr('导出失败'));
+      toast(err.code === 'backup_too_large' ? tr('备份超过 128 MiB，请改用数据库备份或支持流式保存的浏览器。') : err.message || tr('导出失败'));
     });
   }
 

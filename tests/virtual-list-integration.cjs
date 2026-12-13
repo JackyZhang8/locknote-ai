@@ -1100,3 +1100,14 @@ test('draft quota failure preserves the previous checkpoint and offers download 
   assert.equal(JSON.parse(storage.getItem(storage.key(0))).content, 'second');
   assert.equal(downloads.at(-1), false);
 });
+test('backup buffer limit rejects oversized headers and stops unknown-length downloads', async () => {
+  const {readBackup} = await import('../frontend/src/workspace/backup-stream.js');
+  for (const total of [0, 9]) {
+    let cancelled = false;
+    const body = new ReadableStream({pull(controller) { controller.enqueue(new Uint8Array(5)); }, cancel() { cancelled = true; }});
+    await assert.rejects(readBackup({body}, total, () => {}, 'invalid', null, null, 8), {code:'backup_too_large'});
+    assert.equal(cancelled, true);
+    assert.equal(body.locked, false);
+  }
+  await assert.rejects(readBackup({blob:assert.fail}, 9, () => {}, 'invalid', null, null, 8), {code:'backup_too_large'});
+});
