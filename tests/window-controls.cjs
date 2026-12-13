@@ -100,3 +100,14 @@ test('desktop close merges requests and flushes edits made during placeholder cl
   await close();
   assert.deepEqual(calls, ['save','save','workspace:closing','locknote:close-ready']);
 });
+test('degraded startup connects once and queues reconciliation only after bindings exist', async () => {
+  const {createLifecycle} = await import('../frontend/src/workspace/lifecycle.js');
+  const calls = [];
+  const lifecycle = createLifecycle({window:new EventTarget(), bind() {}, refreshLanguage() {},
+    connectEvents:() => calls.push('connect'), handleChange:change => calls.push(change)});
+  lifecycle.ready(true);
+  assert.deepEqual(calls, []);
+  lifecycle.start();
+  lifecycle.ready(true); lifecycle.ready(true);
+  assert.deepEqual(calls, ['connect', {type:'library.changed', reconcile:true}]);
+});

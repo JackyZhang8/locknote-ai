@@ -153,10 +153,19 @@ export function startWorkspace() {
   /* ---------------------------------------------------------------- load */
 
   const systemRead = createLatestRead(), statsRead = createLatestRead(), metaRead = createLatestRead();
+  let recoveryPending = false;
+
+  function offerStartupRecovery() {
+    if (!recoveryPending || !state.system?.dbPath) return;
+    recoveryPending = false;
+    if (hasUnsaved()) persistDraft();
+    showRecovery(true);
+  }
 
   function loadSystem() {
     return systemRead.run(signal => api('/system', { signal }), function (sys) {
       state.system = sys;
+      offerStartupRecovery();
       var pill = $('mcpStatus');
       if (sys && sys.mcpUrl) {
         pill.classList.remove('offline');
@@ -636,15 +645,19 @@ export function startWorkspace() {
       // 懒加载后首屏只有前几十篇，不能再靠「是否已在列表里」判断深链是否存在。
       if (noteId) return selectNote(noteId, { boot: true });
     }).then(function () {
-      lifecycle.ready();
+      lifecycle.ready(!state.system?.dbPath);
       finishBoot();
-      showRecovery(true);
+      recoveryPending = true;
+      offerStartupRecovery();
       requestAnimationFrame(function () { window.LNStartup && window.LNStartup.mark('frontend.first.interactive'); });
       setTimeout(function () { loadStats(); }, 0);
       pluginEvent('workspace:ready', {});
     }).catch(function (err) {
       finishBoot();
       toast(tr('加载失败：') + err.message);
+      lifecycle.ready(true);
+      recoveryPending = true;
+      offerStartupRecovery();
       pluginEvent('workspace:ready', {});
     });
   }

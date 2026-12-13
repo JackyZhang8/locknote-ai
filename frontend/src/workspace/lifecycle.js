@@ -94,8 +94,9 @@ export function createLifecycle({
     releaseBindings = bind();
   }
 
-  function ready() {
-    if (disposed || loaded) return;
+  function ready(degraded = false) {
+    if (!started || disposed || loaded) return;
+    if (degraded) reconcilePending = true;
     loaded = true;
     if (!paused) connectEvents();
     reconcile();
