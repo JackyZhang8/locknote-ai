@@ -552,3 +552,28 @@ func TestAllLiveNotesForExport(t *testing.T) {
 		t.Errorf("tags = %v", byID[n2.ID].Tags)
 	}
 }
+func TestSchemaFailureRollsBackIndexesAndRetries(t *testing.T) {
+	st := newTestStore(t)
+	if _, err := st.db.Exec(`PRAGMA user_version=2; DROP INDEX idx_notes_list;
+        CREATE TRIGGER reject_rebuild BEFORE UPDATE OF tags_text ON notes BEGIN SELECT RAISE(ABORT,'stop rebuild'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.applySchema(2); err == nil || !strings.Contains(err.Error(), "stop rebuild") {
+		t.Fatalf("expected injected failure, got %v", err)
+	}
+	var version, indexes int
+	if err := st.db.QueryRow(`SELECT user_version, (SELECT count(*) FROM sqlite_master WHERE name='idx_notes_list') FROM pragma_user_version`).Scan(&version, &indexes); err != nil || version != 2 || indexes != 0 {
+		t.Fatalf("partial migration: version=%d indexes=%d err=%v", version, indexes, err)
+	}
+	if _, err := st.db.Exec(`DROP TRIGGER reject_rebuild`); err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []int{2, schemaVersion} {
+		if err := st.applySchema(version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.CheckDatabase(); err != nil {
+		t.Fatal(err)
+	}
+}

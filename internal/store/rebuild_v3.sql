@@ -1,6 +1,6 @@
 -- Set-oriented rebuild of the materialised inverted lists. Run once when a
 -- database is upgraded to v3, or after a bulk loader that bypassed triggers.
--- Triggers must be dropped first (see Store.rebuildMaterialised).
+-- Triggers must be dropped first (see rebuildIndexes).
 
 UPDATE notes SET tags_text = COALESCE((
     SELECT group_concat(t.name, ',') FROM note_tags nt

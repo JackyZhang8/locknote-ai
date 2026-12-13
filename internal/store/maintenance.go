@@ -107,7 +107,7 @@ func (s *Store) CheckDatabase() error {
 	if !s.ftsEnabled {
 		return errors.New("full-text index is missing")
 	}
-	if complete, err := s.hasFTSTriggers(); err != nil {
+	if complete, err := hasFTSTriggers(s.db); err != nil {
 		return err
 	} else if !complete {
 		return errors.New("full-text synchronization triggers are missing")

@@ -205,7 +205,12 @@ func (s *Store) migrate() error {
 }
 
 func (s *Store) applySchema(v int) error {
-	if _, err := s.db.Exec(schemaSQL); err != nil {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(schemaSQL); err != nil {
 		return fmt.Errorf("store: migrate: %w", err)
 	}
 	// CREATE TABLE IF NOT EXISTS will not add columns to an existing database,
@@ -218,27 +223,32 @@ func (s *Store) applySchema(v int) error {
 		{"tags", "note_ids", "TEXT NOT NULL DEFAULT ''"},
 		{"tags", "note_count", "INTEGER NOT NULL DEFAULT 0"},
 	} {
-		if err := s.ensureColumn(c.table, c.column, c.ddl); err != nil {
+		if err := ensureColumn(tx, c.table, c.column, c.ddl); err != nil {
 			return err
 		}
 	}
 	// Anything below v3 needs a one-off rebuild of the materialised columns and
 	// the FTS index. Bulk loaders may also leave user_version below 3 on
 	// purpose so that the first application start finishes the job.
-	if err := s.installIndexes(v < schemaVersion); err != nil {
+	ftsEnabled, err := installIndexes(tx, v < schemaVersion)
+	if err != nil {
 		return err
 	}
 	if v < schemaVersion {
-		if _, err := s.db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
+		if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
 			return fmt.Errorf("store: set schema version: %w", err)
 		}
 	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.ftsEnabled = ftsEnabled
 	return nil
 }
 
 // ensureColumn adds a column to an existing table if it is not there yet.
-func (s *Store) ensureColumn(table, column, ddl string) error {
-	rows, err := s.db.Query(`PRAGMA table_info(` + table + `)`)
+func ensureColumn(tx *sql.Tx, table, column, ddl string) error {
+	rows, err := tx.Query(`PRAGMA table_info(` + table + `)`)
 	if err != nil {
 		return fmt.Errorf("store: inspect %s: %w", table, err)
 	}
@@ -257,7 +267,7 @@ func (s *Store) ensureColumn(table, column, ddl string) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + ddl); err != nil {
+	if _, err := tx.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + ddl); err != nil {
 		return fmt.Errorf("store: add %s.%s: %w", table, column, err)
 	}
 	return nil

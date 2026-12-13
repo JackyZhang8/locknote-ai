@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	_ "embed"
 	"fmt"
 	"locknote-mcp/internal/startup"
@@ -71,78 +72,53 @@ DROP TRIGGER IF EXISTS trg_notes_fts_delete;
 DROP TRIGGER IF EXISTS trg_notes_fts_update;
 `
 
-// installIndexes creates all v3 structures. It is called from migrate and is
-// safe to call repeatedly. needRebuild is true when the library predates v3.
-func (s *Store) hasFTSTriggers() (bool, error) {
+func hasFTSTriggers(db noteReader) (bool, error) {
 	var count int
-	err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='trigger' AND tbl_name='notes'
+	err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='trigger' AND tbl_name='notes'
 		AND name IN ('trg_notes_fts_insert', 'trg_notes_fts_delete', 'trg_notes_fts_update')`).Scan(&count)
 	return count == 3, err
 }
 
-func (s *Store) installIndexes(needRebuild bool) error {
+func installIndexes(tx *sql.Tx, needRebuild bool) (bool, error) {
 	indexDone := startup.Stage("startup.database.indexes")
 	defer indexDone()
 	var ftsExists int
-	if err := s.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='notes_fts'").Scan(&ftsExists); err != nil {
-		return err
+	if err := tx.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='notes_fts'").Scan(&ftsExists); err != nil {
+		return false, err
 	}
-	if _, err := s.db.Exec(indexSQL); err != nil {
-		return fmt.Errorf("store: create indexes: %w", err)
+	if _, err := tx.Exec(indexSQL); err != nil {
+		return false, fmt.Errorf("store: create indexes: %w", err)
 	}
 
 	ftsDone := startup.Stage("startup.database.fts")
 	defer ftsDone()
-	if _, err := s.db.Exec(ftsSchemaSQL); err != nil {
-		// FTS5 is optional: search falls back to LIKE if the driver lacks it.
-		s.ftsEnabled = false
-	} else {
-		s.ftsEnabled = true
-	}
+	_, ftsErr := tx.Exec(ftsSchemaSQL)
+	ftsEnabled := ftsErr == nil
 
 	// SQLite's ordinary integrity_check does not compare external-content FTS
 	// postings with notes. A stale posting list can make subsequent writes fail
 	// with SQLITE_CORRUPT_VTAB (267), even when every source row is intact.
-	if s.ftsEnabled {
-		complete, err := s.hasFTSTriggers()
+	if ftsEnabled {
+		complete, err := hasFTSTriggers(tx)
 		if err != nil {
-			return err
+			return false, err
 		}
 		needRebuild = needRebuild || ftsExists == 0 || !complete
 	}
 	// Posting validation belongs to explicit maintenance, not every startup.
 
 	if needRebuild {
-		return s.RebuildIndexes()
+		return ftsEnabled, rebuildIndexes(tx, ftsEnabled)
 	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	if _, err := tx.Exec(materialisedTriggersSQL); err != nil {
-		return fmt.Errorf("store: install materialised triggers: %w", err)
+		return false, fmt.Errorf("store: install materialised triggers: %w", err)
 	}
-	if s.ftsEnabled {
+	if ftsEnabled {
 		if _, err := tx.Exec(ftsTriggersSQL); err != nil {
-			return fmt.Errorf("store: install fts triggers: %w", err)
+			return false, fmt.Errorf("store: install fts triggers: %w", err)
 		}
 	}
-	return tx.Commit()
-}
-
-// rebuildMaterialised refreshes the denormalised columns from the normalised
-// tables. Triggers are temporarily removed so a 30k-row UPDATE does not fire
-// per-row FTS reindexing; installIndexes / RebuildIndexes put them back.
-func (s *Store) rebuildMaterialised() error {
-	if _, err := s.db.Exec(dropTriggersSQL); err != nil {
-		return fmt.Errorf("store: drop triggers: %w", err)
-	}
-	if _, err := s.db.Exec(rebuildStatementsSQL); err != nil {
-		return fmt.Errorf("store: rebuild materialised columns: %w", err)
-	}
-	return nil
+	return ftsEnabled, nil
 }
 
 // RebuildIndexes recomputes all materialised columns and the FTS index, then
@@ -154,20 +130,27 @@ func (s *Store) RebuildIndexes() error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := rebuildIndexes(tx, s.ftsEnabled); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func rebuildIndexes(tx *sql.Tx, ftsEnabled bool) error {
 	for _, statement := range []string{dropTriggersSQL, rebuildStatementsSQL, materialisedTriggersSQL} {
-		if _, err = tx.Exec(statement); err != nil {
+		if _, err := tx.Exec(statement); err != nil {
 			return fmt.Errorf("store: rebuild materialised indexes: %w", err)
 		}
 	}
-	if s.ftsEnabled {
-		if _, err = tx.Exec("INSERT INTO notes_fts(notes_fts) VALUES('rebuild')"); err != nil {
+	if ftsEnabled {
+		if _, err := tx.Exec("INSERT INTO notes_fts(notes_fts) VALUES('rebuild')"); err != nil {
 			return fmt.Errorf("store: rebuild fts: %w", err)
 		}
-		if _, err = tx.Exec(ftsTriggersSQL); err != nil {
+		if _, err := tx.Exec(ftsTriggersSQL); err != nil {
 			return fmt.Errorf("store: reinstall fts triggers: %w", err)
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // FTSReady reports whether the trigram keyword index is available.
