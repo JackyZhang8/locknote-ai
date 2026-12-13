@@ -55,11 +55,23 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
     progress(6, 0, tr('正在读取笔记并打包…'));
 
     var init = controller ? { signal: controller.signal } : {};
-    return fetch('/api/export?format=markdown', init).then(function (res) {
+    const picker = globalThis.showSaveFilePicker;
+    let target;
+    return Promise.resolve().then(async () => {
+      if (typeof picker === 'function') {
+        try {
+          target = await picker.call(globalThis, { suggestedName: 'locknote-ai-' + started + '.zip' });
+        } catch (error) {
+          if (error.name === 'AbortError') return onCancel();
+          if (error.name !== 'SecurityError' && error.name !== 'NotSupportedError') throw error;
+        }
+      }
+      if (cancelled) return;
+      const res = await fetch('/api/export?format=markdown', init);
       if (!res.ok) throw new Error(fmt('导出失败 {0}', res.status));
       var disposition = res.headers.get('Content-Disposition') || '';
       var match = /filename="?([^";]+)"?/.exec(disposition);
-      var filename = match ? match[1] : 'locknote-ai-backup.zip';
+      var filename = target?.name || (match ? match[1] : 'locknote-ai-backup.zip');
       var total = res.headers.get('Content-Encoding') ? 0 : Number(res.headers.get('Content-Length')) || 0;
       var noteCount = Number(res.headers.get('X-Export-Notes')) || 0;
       clearInterval(ticker);
@@ -70,14 +82,17 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
         if (cancelled) return;
         progress(100, blob.size, tr('打包完成，正在保存…'));
         bar.classList.add('done');
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+        if (!target) {
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          try { a.click(); } finally {
+            document.body.removeChild(a);
+            setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+          }
+        }
         toast(fmt('已导出 {0}', filename));
         setTimeout(close, 900);
       }
@@ -86,9 +101,10 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
         var value = total ? 8 + 87 * received / total
           : 8 + 84 * (1 - Math.exp(-received / (3 * 1024 * 1024)));
         progress(Math.min(95, value), received, tr('正在生成备份文件…'));
-      }, tr('备份文件不完整，请重新导出')).then(finishBlob);
+      }, tr('备份文件不完整，请重新导出'), await target?.createWritable(), controller?.signal).then(finishBlob);
     }).catch(function (err) {
       if (cancelled) return;
+      controller?.abort();
       close();
       toast(err.message || tr('导出失败'));
     });

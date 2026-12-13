@@ -806,5 +806,16 @@ test('backup reader checks the Go ZIP footer and releases the stream', async () 
     if (body === bytes && !length) assert.equal((await result).size, bytes.length);
     else await assert.rejects(result, /incomplete/);
     assert.equal(response.body.locked, false);
+    const writes = [];
+    const stream = new ReadableStream({start(controller) {
+      controller.enqueue(body.slice(0, -5)); controller.enqueue(body.slice(-5)); controller.close();
+    }});
+    const save = readBackup(new Response(stream), length, () => {}, 'incomplete', {
+      async write(chunk) { writes.push(chunk); }, async close() { writes.push('close'); }, async abort() { writes.push('abort'); }
+    });
+    if (body === bytes && !length) await save;
+    else await assert.rejects(save, /incomplete/);
+    assert.equal(writes.pop(), body === bytes && !length ? 'close' : 'abort');
+    assert.deepEqual(Buffer.concat(writes), body);
   }
 });
