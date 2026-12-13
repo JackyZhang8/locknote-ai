@@ -153,3 +153,46 @@ func TestCancelledMetadataReadsReleaseConnection(t *testing.T) {
 		t.Fatal("partial stats returned as success")
 	}
 }
+func TestConcurrentRevisionKeepsRelationsAndSearchTogether(t *testing.T) {
+	first := newCleanV3Store(t)
+	second, err := Open(first.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { second.Close() })
+	note, err := first.CreateNote(NoteInput{Title: "shared", Content: "originaltext", Tags: []string{"originaltag"}, Notebook: "before"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for writer, value := range map[*Store]string{first: "alphaedition", second: "betaedition"} {
+		go func() {
+			<-start
+			tags := []string{value}
+			_, err := writer.UpdateNote(note.ID, NotePatch{ExpectedVersion: &note.Version, Content: &value, Tags: &tags, Notebook: &value})
+			results <- err
+		}()
+	}
+	close(start)
+	left, right := <-results, <-results
+	if !((left == nil && errors.Is(right, ErrVersionConflict)) || (right == nil && errors.Is(left, ErrVersionConflict))) {
+		t.Fatalf("write results: %v, %v", left, right)
+	}
+	current, err := second.GetNote(note.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Version != note.Version+1 || current.Notebook != current.Content || len(current.Tags) != 1 || current.Tags[0] != current.Content {
+		t.Fatalf("mixed revision: %+v", current)
+	}
+	for _, query := range []string{"originaltext", "originaltag", "alphaedition", "betaedition"} {
+		_, total, err := first.ListNotes(ListFilter{Query: query})
+		if err != nil || (query == current.Content && total != 1) || (query != current.Content && total != 0) {
+			t.Fatalf("query=%s total=%d err=%v", query, total, err)
+		}
+	}
+	if err := first.CheckDatabase(); err != nil {
+		t.Fatal(err)
+	}
+}

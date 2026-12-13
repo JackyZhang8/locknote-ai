@@ -145,3 +145,39 @@ func TestMissingFTSIsRebuiltWithoutChangingNotes(t *testing.T) {
 		t.Fatal(content, err)
 	}
 }
+func TestFailedRepairRollsBackNewFTSAndCanRetry(t *testing.T) {
+	st := newTestStore(t)
+	if _, err := st.db.Exec(`DROP TABLE notes_fts;
+        CREATE TRIGGER reject_repair BEFORE UPDATE OF tags_text ON notes BEGIN SELECT RAISE(ABORT,'repair stopped'); END`); err != nil {
+		t.Fatal(err)
+	}
+	path := st.Path()
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	maintenance, err := openMaintenance(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { maintenance.Close() })
+	backup, err := maintenance.RepairIndexesWithBackup()
+	if err == nil || !strings.Contains(err.Error(), "repair stopped") {
+		t.Fatalf("repair: %v", err)
+	}
+	if info, err := os.Stat(backup); err != nil || info.Size() == 0 {
+		t.Fatalf("backup %s: %v", backup, err)
+	}
+	var count int
+	if err := maintenance.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name='notes_fts'`).Scan(&count); err != nil || count != 0 || maintenance.FTSReady() {
+		t.Fatalf("partial FTS: count=%d err=%v", count, err)
+	}
+	if _, err := maintenance.db.Exec(`DROP TRIGGER reject_repair`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := maintenance.RepairIndexesWithBackup(); err != nil {
+		t.Fatal(err)
+	}
+	if !maintenance.FTSReady() {
+		t.Fatal("FTS not enabled after retry")
+	}
+}
