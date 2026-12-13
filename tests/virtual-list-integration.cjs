@@ -23,7 +23,7 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}) {
     closeForm = function () {};
     refreshAll = function () { return Promise.resolve(); };
     window.testApp = {state, selectNote, newNote, flushSave, savedThen, handleChange, refreshChanges, scheduleSave,
-      loadNotes, renderPreview, render:renderList, window:renderListWindow};`);
+      loadNotes, loadMeta, loadStats, renderPreview, render:renderList, window:renderListWindow};`);
   source += '; startWorkspace();';
   vm.runInNewContext(source,{window, fetch, TextEncoder, AbortController, URLSearchParams, document:{getElementById:element,activeElement:null},...timers,console});
   return {app:window.testApp,rows:element('rows'),element,window};
@@ -91,6 +91,27 @@ test('form submissions are single-flight and stale failures cannot change the ne
   assert.equal(element('formError').textContent, '');
   assert.equal(element('formConfirm').disabled, false);
   forms.closeForm();
+});
+test('superseded sidebar reads cannot roll back newer tags or counts', async () => {
+  const pending = [];
+  const {app} = appHarness((url, {signal}) => new Promise((resolve, reject) => {
+    pending.push({url, signal, reject, finish:data => resolve({ok:true, json:async () => data})});
+  }));
+  const old = Promise.all([app.loadMeta(), app.loadStats()]);
+  const latest = Promise.all([app.loadMeta(), app.loadStats()]);
+  assert.ok(pending.slice(0, 3).every(request => request.signal.aborted));
+  assert.ok(pending.slice(3).every(request => !request.signal.aborted));
+  pending[3].finish({notebooks:['new']});
+  pending[4].finish({tags:['new']});
+  pending[5].finish({total:9});
+  await latest;
+  pending[0].finish({notebooks:['old']});
+  pending[1].finish({tags:['old']});
+  pending[2].finish({total:2});
+  await old;
+  assert.equal(app.state.notebooks[0], 'new');
+  assert.equal(app.state.tags[0], 'new');
+  assert.equal(app.state.stats.total, 9);
 });
 test('workspace deadlines cover body reads and distinguish cancellation from timeout', async () => {
   const { createApi } = await import('../frontend/src/workspace/api.js');

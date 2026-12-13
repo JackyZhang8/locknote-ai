@@ -37,6 +37,29 @@ export function createWorkspaceState(sidebarPage) {
   };
 }
 
+export function createLatestRead() {
+  let current = null;
+  function cancel() {
+    current?.abort();
+    current = null;
+  }
+  async function run(read, apply) {
+    cancel();
+    const request = new AbortController();
+    current = request;
+    try {
+      const value = await read(request.signal);
+      if (current === request) apply(value);
+    } catch (error) {
+      if (current === request) throw error;
+    } finally {
+      if (current === request) current = null;
+      request.abort();
+    }
+  }
+  return { run, cancel };
+}
+
 export function createListRequests(state) {
   let current = null;
   let controller = null;

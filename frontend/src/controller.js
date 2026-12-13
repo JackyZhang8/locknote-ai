@@ -1,4 +1,4 @@
-import { DEFAULT_PREFS, createWorkspaceState, createListRequests } from './workspace/state.js';
+import { DEFAULT_PREFS, createWorkspaceState, createListRequests, createLatestRead } from './workspace/state.js';
 import { createLibraryTransfers } from './workspace/library-transfers.js';
 import { createLifecycle } from './workspace/lifecycle.js';
 import { createEditorControls } from './workspace/editor-controls.js';
@@ -152,8 +152,10 @@ export function startWorkspace() {
 
   /* ---------------------------------------------------------------- load */
 
+  const systemRead = createLatestRead(), statsRead = createLatestRead(), metaRead = createLatestRead();
+
   function loadSystem() {
-    return api('/system').then(function (sys) {
+    return systemRead.run(signal => api('/system', { signal }), function (sys) {
       state.system = sys;
       var pill = $('mcpStatus');
       if (sys && sys.mcpUrl) {
@@ -172,14 +174,14 @@ export function startWorkspace() {
   }
 
   function loadStats() {
-    return api('/stats').then(function (st) {
+    return statsRead.run(signal => api('/stats', { signal }), function (st) {
       state.stats = st;
       renderLibrary();
     }).catch(function () {});
   }
 
   function loadMeta() {
-    return Promise.all([api('/notebooks'), api('/tags')]).then(function (res) {
+    return metaRead.run(signal => Promise.all([api('/notebooks', { signal }), api('/tags', { signal })]), function (res) {
       state.notebooks = res[0].notebooks || [];
       state.tags = res[1].tags || [];
       renderLibrary();
@@ -535,6 +537,9 @@ export function startWorkspace() {
     return () => {
       listeners.abort();
       invalidateSelection();
+      systemRead.cancel();
+      statsRead.cancel();
+      metaRead.cancel();
       clearTimeout(toastTimer);
       disposeAutosave();
       releaseList();
