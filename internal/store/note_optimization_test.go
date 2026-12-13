@@ -146,7 +146,7 @@ func TestCancelledMetadataReadsReleaseConnection(t *testing.T) {
 	if _, err := st.GetStats(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.db.Exec(`DROP TABLE tags`); err != nil {
+	if _, err := st.db.Exec(`UPDATE notebooks SET note_count='invalid'`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.GetStats(); err == nil {
@@ -183,7 +183,7 @@ func TestConcurrentRevisionKeepsRelationsAndSearchTogether(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if current.Version != note.Version+1 || current.Notebook != current.Content || len(current.Tags) != 1 || current.Tags[0] != current.Content {
+	if current.Version != note.Version+1 || current.NotebookName != current.Content || len(current.Tags) != 1 || current.Tags[0] != current.Content {
 		t.Fatalf("mixed revision: %+v", current)
 	}
 	for _, query := range []string{"originaltext", "originaltag", "alphaedition", "betaedition"} {
