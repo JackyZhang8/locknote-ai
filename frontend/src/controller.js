@@ -75,11 +75,20 @@ export function startWorkspace() {
     if (canUndo) markup += '<button type="button" data-toast-undo>' + esc(tr('撤销')) + '</button>';
     window.LNReactUI.renderRegion(el, markup);
     if (canUndo) {
-      var undo = el.querySelector('[data-toast-undo]');
-      if (undo instanceof HTMLButtonElement) undo.onclick = function () {
-        undo.disabled = true;
-        Promise.all(opts.undo.map(function (id) { return api('/notes/' + id + '/restore', { method: 'POST' }); })).then(function () { el.classList.remove('show'); return refreshAll({ keepSelection: true }); }).catch(function (err) { undo.disabled = false; toast(err.message); });
-      };
+      const undo = el.querySelector('[data-toast-undo]');
+      if (undo instanceof HTMLButtonElement) {
+        undo.onclick = async function () {
+          undo.disabled = true;
+          try {
+            await Promise.all(opts.undo.map(id => api('/notes/' + id + '/restore', { method: 'POST' })));
+            el.classList.remove('show');
+            await refreshAll({ keepSelection: true });
+          } catch (error) {
+            undo.disabled = false;
+            toast(error.message);
+          }
+        };
+      }
     }
     el.classList.add('show');
     clearTimeout(toastTimer);
