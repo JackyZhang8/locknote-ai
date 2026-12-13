@@ -67,6 +67,7 @@ export function startWorkspace() {
 
   const api = createApi({ fetch, tr });
 
+  let toastTimer;
   function toast(msg, opts) {
     var el = $('toast');
     var canUndo = opts && opts.undo;
@@ -75,14 +76,14 @@ export function startWorkspace() {
     window.LNReactUI.renderRegion(el, markup);
     if (canUndo) {
       var undo = el.querySelector('[data-toast-undo]');
-      undo.onclick = function () {
+      if (undo instanceof HTMLButtonElement) undo.onclick = function () {
         undo.disabled = true;
         Promise.all(opts.undo.map(function (id) { return api('/notes/' + id + '/restore', { method: 'POST' }); })).then(function () { el.classList.remove('show'); return refreshAll({ keepSelection: true }); }).catch(function (err) { undo.disabled = false; toast(err.message); });
       };
     }
     el.classList.add('show');
-    clearTimeout(el._t);
-    el._t = setTimeout(function () { el.classList.remove('show'); }, opts && opts.ms ? opts.ms : 2600);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, opts && opts.ms ? opts.ms : 2600);
   }
 
   /* ------------------------------------------------------------ progress */
@@ -217,7 +218,7 @@ export function startWorkspace() {
       }
       state.note = note;
       // 默认视图可在设置里改：auto = AI 笔记/首屏用阅读，edit/preview 强制。
-      var mode = state.prefs.editorMode || 'auto';
+      var mode = String(state.prefs.editorMode || 'auto');
       if (mode === 'preview') state.preview = true;
       else if (mode === 'edit') state.preview = false;
       else state.preview = (opts && opts.read) || (note.source !== 'web' && !(note.source || '').startsWith('plugin:'));
@@ -257,7 +258,9 @@ export function startWorkspace() {
 
   function hasUnsaved() {
     if (!state.note || state.note.deletedAt) return false;
-    return state.note.title !== $('docTitle').value || state.note.content !== $('docBody').value;
+    const title = $('docTitle'), body = $('docBody');
+    if (!title || !body || !('value' in title) || !('value' in body)) return false;
+    return state.note.title !== title.value || state.note.content !== body.value;
   }
 
   const { persistDraft, clearSavedDraft, showRecovery } = createDrafts({
@@ -346,11 +349,12 @@ export function startWorkspace() {
     bindForms();
 
     document.addEventListener('click', function (e) {
+      if (!(e.target instanceof Element)) return;
       var nav = e.target.closest('[data-scope]');
-      if (nav) { navigate(nav.dataset.scope); return; }
+      if (nav instanceof HTMLElement) { navigate(nav.dataset.scope); return; }
 
       var row = e.target.closest('[data-id]');
-      if (row) {
+      if (row instanceof HTMLElement) {
         var id = row.dataset.id;
         if (state.multi) {
           state.chosen.has(id) ? state.chosen.delete(id) : state.chosen.add(id);
@@ -362,7 +366,7 @@ export function startWorkspace() {
       }
 
       var copy = e.target.closest('[data-copy]');
-      if (copy) {
+      if (copy instanceof HTMLElement) {
         var text = copy.dataset.copy === 'endpoint' ? (state.system || {}).mcpUrl
           : copy.dataset.copy === 'token' ? (state.system || {}).defaultToken
             : clientSnippet().text;
@@ -371,7 +375,7 @@ export function startWorkspace() {
       }
 
       var ins = e.target.closest('[data-insert]');
-      if (ins) { insertMarkdown(ins.dataset.insert); return; }
+      if (ins instanceof HTMLElement) { insertMarkdown(ins.dataset.insert); return; }
     });
 
     document.addEventListener('keydown', handleShortcut);
@@ -444,24 +448,27 @@ export function startWorkspace() {
     };
     recover.after(backup);
     var storageHint = $('setDbPath').parentElement.previousElementSibling;
-    storageHint.dataset.i18n = '数据库和恢复草稿均为明文。请使用“备份数据库”，不要直接复制运行中的数据库。';
-    storageHint.textContent = tr(storageHint.dataset.i18n);
+    if (storageHint instanceof HTMLElement) {
+      storageHint.dataset.i18n = '数据库和恢复草稿均为明文。请使用“备份数据库”，不要直接复制运行中的数据库。';
+      storageHint.textContent = tr(storageHint.dataset.i18n);
+    }
     $('exportMarkdown').addEventListener('click', transfers.exportBackup);
     $('importPick').addEventListener('click', function () { $('importFiles').click(); });
     $('importFiles').addEventListener('change', function (event) {
+      if (!(event.target instanceof HTMLInputElement)) return;
       importNoteFiles(Array.prototype.slice.call(event.target.files || []));
       event.target.value = '';
     });
     var dragDepth = 0;
     document.addEventListener('dragenter', function (event) {
-      if (event.target.closest && event.target.closest('[data-plugin-drop]')) return;
+      if (event.target instanceof Element && event.target.closest('[data-plugin-drop]')) return;
       if (Array.prototype.indexOf.call(event.dataTransfer.types, 'Files') < 0) return;
       event.preventDefault(); dragDepth++; document.body.classList.add('file-drop-active');
     });
     document.addEventListener('dragover', function (event) { if (Array.prototype.indexOf.call(event.dataTransfer.types, 'Files') >= 0) event.preventDefault(); });
     document.addEventListener('dragleave', function () { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('file-drop-active'); } });
     document.addEventListener('drop', function (event) {
-      if (event.target.closest && event.target.closest('[data-plugin-drop]')) { dragDepth = 0; document.body.classList.remove('file-drop-active'); return; }
+      if (event.target instanceof Element && event.target.closest('[data-plugin-drop]')) { dragDepth = 0; document.body.classList.remove('file-drop-active'); return; }
       if (!event.dataTransfer.files.length) return;
       event.preventDefault(); dragDepth = 0; document.body.classList.remove('file-drop-active');
       importNoteFiles(Array.prototype.slice.call(event.dataTransfer.files));

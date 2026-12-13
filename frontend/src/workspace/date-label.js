@@ -3,7 +3,7 @@ const DAY = 86400000;
 export function formatDateLabel(ts, tr, now = new Date()) {
   if (!ts) return '';
   var d = new Date(ts);
-  if (isNaN(d)) return '';
+  if (Number.isNaN(d.getTime())) return '';
   // Compare local calendar dates, not elapsed 24-hour periods. Mapping each
   // local date to UTC midnight also avoids 23/25-hour daylight-saving days.
   var today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
