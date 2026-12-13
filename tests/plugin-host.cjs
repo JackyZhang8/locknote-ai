@@ -27,7 +27,7 @@ test('plugin save retries keep their original version and never fall back to ord
  const els=new Map();const element=id=>{if(!els.has(id))els.set(id,{value:'',textContent:'',classList:{contains(){return false},add(){},remove(){}}});return els.get(id)};
  const requests=[];
  const window={LNReactUI:{renderRegion(){}},LNListPerformance:require('./runtime-helper.cjs'),LNI18N:{tr:x=>x},LNPluginTransport:{request:async(id,path,method,body)=>{requests.push({kind:'plugin',id,body});throw new Error('409 conflict')}}};
- let src=workspaceSource().replace('  init();','  window.review={state,flushSave,setSource(id){pendingPluginSource={pluginId:id,noteId:state.note.id,expectedVersion:state.note.version}}};');
+ let src=workspaceSource().replace('  init();','  window.review={state,flushSave,setSource(id){writes.pluginSource={pluginId:id,noteId:state.note.id,expectedVersion:state.note.version}}};');
  vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:element},setTimeout:()=>0,clearTimeout,console,URLSearchParams,fetch:async()=>{requests.push({kind:'normal'});throw new Error('unexpected normal write')}});
  window.review.state.note={id:'n1',title:'Saved',content:'Old',version:3};window.review.state.selectedId='n1';element('docTitle').value='Saved';element('docBody').value='Plugin edit';window.review.setSource('test.plugin');
  await assert.rejects(()=>window.review.flushSave(),/409/);
