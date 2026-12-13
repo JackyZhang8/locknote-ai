@@ -56,7 +56,7 @@ export function createNoteList({
 
   // 滚动接近底部时追加下一批；同一时刻只允许一个请求，且按 id 去重。
   function loadMoreNotes() {
-    if (state.loading || state.loadingMore || !state.hasMore) return Promise.resolve(0);
+    if (disposed || searchPending || state.loading || state.loadingMore || !state.hasMore) return Promise.resolve(0);
     const request = listRequests.begin(true);
     var offset = state.notes.length;
     var scroll = $('rows').scrollTop;
@@ -86,6 +86,7 @@ export function createNoteList({
   // 首屏内容不足以撑满列表时自动补几批，避免滚动条不出现导致无法继续加载。
   let fillTimer = null;
   let disposed = false;
+  let searchPending = false;
   function ensureFilled() {
     if (disposed) return;
     var rows = $('rows');
@@ -207,6 +208,7 @@ export function createNoteList({
   function bindNoteList(signal) {
     $('search').addEventListener('keydown', function (event) {
       if (event.isComposing) return;
+      if ((searchPending || state.loading) && event.key !== 'Escape') return;
       var notes = virtualModel.notes;
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -223,19 +225,28 @@ export function createNoteList({
         event.preventDefault(); selectNote(notes[Math.max(0, Math.min(notes.length - 1, keyboardIndex))].id);
       } else if (event.key === 'Escape') {
         event.preventDefault(); event.stopPropagation(); clearTimeout(searchTimer);
+        searchPending = false;
         keyboardIndex = -1; $('search').value = ''; state.query = ''; loadNotes({ keepSelection: true }); $('search').blur();
       }
     }, { signal });
     var searchTimer;
-    $('search').addEventListener('input', function (e) {
+    function scheduleSearch(event) {
       clearTimeout(searchTimer);
+      clearTimeout(fillTimer);
+      listRequests.cancel();
+      searchPending = true;
       keyboardIndex = -1;
-      var v = e.target.value;
+      if (event.isComposing) return;
+      const value = event.target.value, scope = state.scope;
       searchTimer = setTimeout(function () {
-        state.query = v.trim();
+        searchPending = false;
+        if (disposed || scope !== state.scope || $('search').value !== value) return;
+        state.query = value.trim();
         loadNotes({ keepSelection: true });
       }, 220);
-    }, { signal });
+    }
+    $('search').addEventListener('input', scheduleSearch, { signal });
+    $('search').addEventListener('compositionend', scheduleSearch, { signal });
 
     $('sort').addEventListener('change', function (e) {
       state.sort = e.target.value;
@@ -253,6 +264,7 @@ export function createNoteList({
     }, { signal });
     return () => {
       disposed = true;
+      listRequests.cancel();
       clearTimeout(searchTimer);
       clearTimeout(fillTimer);
       if (listFrame !== null) window.cancelAnimationFrame(listFrame);

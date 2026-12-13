@@ -23,7 +23,7 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}) {
     closeForm = function () {};
     refreshAll = function () { return Promise.resolve(); };
     window.testApp = {state, selectNote, newNote, flushSave, savedThen, handleChange, refreshChanges, scheduleSave,
-      loadNotes, loadMeta, loadStats, renderPreview, applyMode, updateWordCount, render:renderList, window:renderListWindow};`);
+      loadNotes, bindNoteList, loadMeta, loadStats, renderPreview, applyMode, updateWordCount, render:renderList, window:renderListWindow};`);
   source += '; startWorkspace();';
   vm.runInNewContext(source,{window, fetch, TextEncoder, AbortController, URLSearchParams, document:{getElementById:element,activeElement:null},...timers,console});
   return {app:window.testApp,rows:element('rows'),element,window};
@@ -215,6 +215,42 @@ test('sidebar expands to the selected tag and keeps scroll position when growing
   listeners.click({ target: { closest: () => ({ dataset: { sidebarMore: 'tags' } }) } });
   assert.equal(state.tagLimit, 7);
   assert.equal(library.scrollTop, 80);
+});
+test('search cancels immediately, waits for composition and drops debounce after navigation', async () => {
+  const timers = new Map(), requests = [], handlers = {};
+  const {app, element} = appHarness((url, {signal}) => new Promise((resolve, reject) => {
+    requests.push({url, signal, resolve});
+    signal.addEventListener('abort', () => reject(signal.reason));
+  }), {
+    setTimeout(callback, delay) { timers.set(callback, delay); return callback; },
+    clearTimeout(callback) { timers.delete(callback); }
+  });
+  const search = element('search');
+  search.addEventListener = (name, callback) => { handlers[name] = callback; };
+  element('sort').addEventListener = element('rows').addEventListener = () => {};
+  const release = app.bindNoteList(new AbortController().signal);
+  const previous = app.loadNotes({keepSelection:true});
+  search.value = 'zhong';
+  handlers.input({target:search, isComposing:true});
+  assert.equal(requests[0].signal.aborted, true);
+  await previous;
+  assert.equal(timers.size, 0);
+  search.value = '中文';
+  handlers.compositionend({target:search});
+  handlers.input({target:search});
+  assert.equal(timers.size, 1);
+  const fire = () => { const [callback] = timers.keys(); timers.delete(callback); callback(); };
+  app.state.scope = 'recent';
+  search.value = '';
+  fire();
+  assert.equal(requests.length, 1);
+  assert.equal(app.state.query, '');
+  search.value = '中文';
+  handlers.input({target:search});
+  fire();
+  assert.equal(new URL(requests[1].url, 'http://localhost').searchParams.get('q'), '中文');
+  release();
+  assert.equal(requests[1].signal.aborted, true);
 });
 test('superseded searches abort without resetting the next loading state', async () => {
   const pending = [];
