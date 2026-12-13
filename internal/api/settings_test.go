@@ -17,13 +17,17 @@ import (
 
 func TestCancelledNonAtomicImportStopsBeforeWriting(t *testing.T) {
 	server := settingsServer(t)
+	_, before, err := server.store.ListNotes(store.ListFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	request := httptest.NewRequest("POST", "/api/import", strings.NewReader(`{"files":[{"name":"a.md","content":"body"}]}`))
 	response := httptest.NewRecorder()
 	server.handleImportMarkdown(response, request.WithContext(ctx))
 	_, total, err := server.store.ListNotes(store.ListFilter{})
-	if response.Code != http.StatusRequestTimeout || err != nil || total != 0 {
+	if response.Code != http.StatusRequestTimeout || err != nil || total != before {
 		t.Fatalf("response=%d %s total=%d err=%v", response.Code, response.Body, total, err)
 	}
 }

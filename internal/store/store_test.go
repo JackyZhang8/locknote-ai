@@ -311,6 +311,18 @@ func TestConcurrentExpectedVersionHasOneWinnerAcrossStores(t *testing.T) {
 
 func TestImportBatchRollsBackOnInjectedInsertFailure(t *testing.T) {
 	st := newTestStore(t)
+	rowCount := func(table string) int {
+		t.Helper()
+		var count int
+		if err := st.db.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	before := make(map[string]int)
+	for _, table := range []string{"notes", "tags", "notebooks", "note_tags"} {
+		before[table] = rowCount(table)
+	}
 	if _, err := st.db.Exec(`CREATE TRIGGER reject_second BEFORE INSERT ON notes
 		WHEN NEW.title = 'second' BEGIN SELECT RAISE(ABORT, 'injected failure'); END`); err != nil {
 		t.Fatal(err)
@@ -320,10 +332,9 @@ func TestImportBatchRollsBackOnInjectedInsertFailure(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "injected failure") || counts != (ImportCounts{}) {
 		t.Fatalf("counts=%+v err=%v", counts, err)
 	}
-	for _, table := range []string{"notes", "tags", "notebooks", "note_tags"} {
-		var count int
-		if err := st.db.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&count); err != nil || count != 0 {
-			t.Fatalf("%s: rows=%d err=%v", table, count, err)
+	for table, initial := range before {
+		if count := rowCount(table); count != initial {
+			t.Errorf("%s: rows=%d want=%d", table, count, initial)
 		}
 	}
 }
