@@ -39,6 +39,41 @@ func sampleManifest() Manifest {
 	return Manifest{ID: "example.outline", Name: "Outline", Version: "0.1.0", APIVersion: 1, MinAppVersion: "0.1.0", Entry: "main.js", Capabilities: []string{"ui.sidebar"}}
 }
 
+func TestDamagedPluginConfigIsIsolatedAndPreserved(t *testing.T) {
+	manager, err := New(t.TempDir(), "0.1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"example.bad", "example.good"} {
+		manifest := sampleManifest()
+		manifest.ID = id
+		if _, err := manager.Install(packageZIP(t, manifest, nil)); err != nil {
+			t.Fatal(err)
+		}
+		if err := manager.PutData(id, json.RawMessage(`{}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(manager.Directory(), "_data", "example.bad.json")
+	for _, bad := range []string{"null", "[]", "{", `{"data":"` + strings.Repeat("a", MaxDataBytes) + `"}`} {
+		if err := os.WriteFile(path, []byte(bad), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := manager.Data("example.bad"); err == nil {
+			t.Fatal("accepted damaged data")
+		}
+		if err := manager.PutData("example.bad", json.RawMessage(`{}`)); err == nil {
+			t.Fatal("overwrote damaged data")
+		}
+		if raw, err := os.ReadFile(path); err != nil || string(raw) != bad {
+			t.Fatal("original changed", err)
+		}
+		if _, err := manager.Data("example.good"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestInstallLifecycleAndDataSurviveRestart(t *testing.T) {
 	root := t.TempDir()
 	m, err := New(root, "v0.1.0")

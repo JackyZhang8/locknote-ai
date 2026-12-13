@@ -621,11 +621,30 @@ func (m *Manager) dataLocked(id string) (json.RawMessage, error) {
 	if _, ok := m.records[id]; !ok {
 		return nil, ErrNotFound
 	}
-	raw, err := os.ReadFile(filepath.Join(m.root, "_data", id+".json"))
+	filename := filepath.Join(m.root, "_data", id+".json")
+	info, err := os.Lstat(filename)
 	if errors.Is(err, os.ErrNotExist) {
 		return json.RawMessage(`{}`), nil
 	}
-	return raw, err
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("插件配置不是普通文件")
+	}
+	file, err := os.Open(filename)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, MaxDataBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if err := validateData(raw); err != nil {
+		return nil, fmt.Errorf("已保留异常插件配置 %s：%w", id, err)
+	}
+	return raw, nil
 }
 func dataRevision(raw []byte) string {
 	digest := sha256.Sum256(raw)
@@ -647,13 +666,19 @@ func (m *Manager) DataSnapshot(id string) (json.RawMessage, string, error) {
 func (m *Manager) PutData(id string, raw json.RawMessage) error {
 	return m.PutDataIfRevision(id, raw, nil)
 }
-func (m *Manager) PutDataIfRevision(id string, raw json.RawMessage, expected *string) error {
+func validateData(raw json.RawMessage) error {
 	if len(raw) > MaxDataBytes {
 		return errors.New("插件配置不能超过 256 KiB")
 	}
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
 		return errors.New("插件配置必须为 JSON 对象")
+	}
+	return nil
+}
+func (m *Manager) PutDataIfRevision(id string, raw json.RawMessage, expected *string) error {
+	if err := validateData(raw); err != nil {
+		return err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
