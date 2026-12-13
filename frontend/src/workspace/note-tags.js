@@ -61,7 +61,10 @@ export function createNoteTags({
         state.note.version = updated.version;
       }
       var row = state.notes.find(function (item) { return item.id === note.id; });
-      if (row) row.tags = updated.tags;
+      if (row && row.version <= updated.version) {
+        row.tags = updated.tags;
+        row.version = updated.version;
+      }
       $('noteTagSearch').value = '';
       renderList();
       return loadMeta();

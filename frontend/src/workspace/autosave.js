@@ -103,7 +103,7 @@ export function createAutosave({
       .then(function (updated) {
         clearSavedDraft(n, title, content);
         if (writes.pluginSource === pluginEdit) writes.pluginSource = null;
-        if (!state.note || state.note.id !== n.id) return;
+        if (!state.note || state.note.id !== n.id || state.note.version > updated.version) return;
         showDraftDownload(false);
         state.note = updated;
         n.title = updated.title;
@@ -126,7 +126,8 @@ export function createAutosave({
         // patch the row in place instead of a full reload
         var idx = state.notes.findIndex(function (x) { return x.id === updated.id; });
         if (idx >= 0) { state.notes[idx] = Object.assign({}, state.notes[idx], {
-          title: updated.title, excerpt: updated.excerpt, updatedAt: updated.updatedAt, tags: updated.tags, notebook: updated.notebook
+          title: updated.title, excerpt: updated.excerpt, updatedAt: updated.updatedAt, tags: updated.tags, notebook: updated.notebook,
+          version: updated.version
         }); }
         renderList();
       })

@@ -395,6 +395,25 @@ test('editor conflict retains local draft and saves a copy only after confirmati
   assert.equal(requests[1].body.content, 'my draft');
   assert.equal(app.state.note.id, 'copy');
 });
+test('pin and move use the menu snapshot version and never replay a conflict', async () => {
+  const {createNoteActions} = await import('../frontend/src/workspace/note-actions.js');
+  const requests = [], messages = [];
+  const state = {note:{id:'n', version:8}};
+  const actions = createNoteActions({
+    state, tr:String, closeCtxMenu() {}, toast:message => messages.push(message),
+    api:async (path, options) => {
+      requests.push(options.body);
+      throw Object.assign(new Error('changed'), {status:409});
+    }
+  });
+  const menuNote = {id:'n', version:7, pinned:false};
+  await actions.setNotePinned(menuNote);
+  await actions.moveNote(menuNote, 'work', 'Work');
+  await actions.setNotePinned({id:'missing-version'});
+  assert.deepEqual(requests, [{pinned:true, expectedVersion:7}, {notebookId:'work', expectedVersion:7}]);
+  assert.equal(messages.length, 3);
+  assert.equal(state.note.version, 8);
+});
 test('continuous typing keeps a single fixed autosave deadline', async () => {
   const timers = new Map();
   const {app, element} = appHarness(async () => { throw new Error('offline'); }, {

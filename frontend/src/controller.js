@@ -334,21 +334,21 @@ export function startWorkspace() {
     }
     showCtxMenu(head, [
       { label: n.pinned ? tr('取消置顶') : tr('置顶'), icon: 'pin', action: function () { setNotePinned(n); } },
-      { label: tr('移动'), icon: 'arrow', action: function () { openMoveMenu(id); } },
+      { label: tr('移动'), icon: 'arrow', action: function () { openMoveMenu(n); } },
       { sep: true },
       { label: tr('删除'), icon: 'trash', danger: true, action: function () { confirmDeleteNotes([n]); } },
       pluginMenuAction('note', n, x, y)
     ], x, y);
   }
 
-  function openMoveMenu(id) {
+  function openMoveMenu(note) {
     var items = [
-      { label: tr('← 返回'), back: true, action: function () { openNoteMenu(id); } },
+      { label: tr('← 返回'), back: true, action: function () { openNoteMenu(note.id); } },
       { sep: true },
-      { label: tr('未分类'), icon: 'folder', action: function () { moveNote(id, '', tr('未分类')); } }
+      { label: tr('未分类'), icon: 'folder', action: function () { moveNote(note, '', tr('未分类')); } }
     ];
     state.notebooks.forEach(function (nb) {
-      items.push({ label: nb.name, icon: 'book', action: function () { moveNote(id, nb.id, nb.name); } });
+      items.push({ label: nb.name, icon: 'book', action: function () { moveNote(note, nb.id, nb.name); } });
     });
     showCtxMenu(tr('移动到笔记本'), items);
   }

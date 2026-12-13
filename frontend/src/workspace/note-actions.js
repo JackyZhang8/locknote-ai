@@ -82,18 +82,24 @@ export function createNoteActions({
     renderEditor();
   }
 
-  function setNotePinned(n) {
+  async function patchMetadata(note, patch) {
     closeCtxMenu();
-    return api('/notes/' + encodeURIComponent(n.id), { method: 'PATCH', body: { pinned: !n.pinned } })
+    if (!Number.isSafeInteger(note.version) || note.version < 1) throw new Error(tr('笔记已变化，请重新保存'));
+    return api('/notes/' + encodeURIComponent(note.id), {
+      method: 'PATCH', body: { ...patch, expectedVersion: note.version }
+    });
+  }
+
+  function setNotePinned(n) {
+    return patchMetadata(n, { pinned: !n.pinned })
       .then(function (updated) {
         applyMetadata(updated);
         return metaChanged(updated.pinned ? tr('已置顶') : tr('已取消置顶'));
       }).catch(function (err) { toast(err.message); });
   }
 
-  function moveNote(id, notebookId, label) {
-    closeCtxMenu();
-    return api('/notes/' + encodeURIComponent(id), { method: 'PATCH', body: { notebookId: notebookId } })
+  function moveNote(note, notebookId, label) {
+    return patchMetadata(note, { notebookId })
       .then(function (updated) {
         applyMetadata(updated);
         return refreshAll({ keepSelection: true });
