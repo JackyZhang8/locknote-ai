@@ -1,5 +1,5 @@
 export function createHistory({
-  state, writes, $, window, api, tr, toast, hasUnsaved, savedThen, runHistoryWrite,
+  state, writes, $, window, api, tr, toast, hasUnsaved, savedThen, runExternalWrite,
   renderEditor, scheduleSave, refreshAll
 }) {
   function showHistory() {
@@ -23,12 +23,12 @@ export function createHistory({
         return refreshAll({ keepSelection: true }).then(function () { return note; });
       }
       function checkEditor(expectedVersion) {
-        if (!state.note || state.note.id !== noteId || hasUnsaved() || writes.saving || writes.history || state.note.version !== expectedVersion) {
+        if (!state.note || state.note.id !== noteId || hasUnsaved() || writes.saving || writes.external || state.note.version !== expectedVersion) {
           throw new Error(tr('笔记已变化，请关闭对比并重新打开后操作'));
         }
       }
       function writeHistory(path, options, previous) {
-        return runHistoryWrite(() => api(path, options).then(note => replaceCurrent(note, previous)));
+        return runExternalWrite(() => api(path, options).then(note => replaceCurrent(note, previous)));
       }
       window.LNHistory.open({
         note: Object.assign({}, state.note),

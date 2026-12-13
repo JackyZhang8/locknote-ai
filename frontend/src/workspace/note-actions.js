@@ -19,7 +19,7 @@ export function createNoteActions({
   }
 
   function newNote() {
-    if (writes.saving || hasUnsaved()) return savedThen(newNote);
+    if (writes.saving || writes.external || hasUnsaved()) return savedThen(newNote);
     var token = nextSelection();
     var original = state.note;
     discardSessionDraft();
@@ -28,7 +28,7 @@ export function createNoteActions({
     if (state.scope.indexOf('notebook:') === 0) body.notebookId = state.scope.slice(9);
     if (state.scope.indexOf('tag:') === 0) body.tags = [state.scope.slice(4)];
     return api('/notes', { method: 'POST', body: body }).then(function (note) {
-      if (token !== selectionVersion() || (original && original.id) !== (state.note && state.note.id) || writes.saving || hasUnsaved()) {
+      if (token !== selectionVersion() || (original && original.id) !== (state.note && state.note.id) || writes.saving || writes.external || hasUnsaved()) {
         return api('/notes/' + note.id + '/discard-placeholder', { method:'POST' }).then(function () {
           return refreshAll({ keepSelection: true });
         });
@@ -74,7 +74,7 @@ export function createNoteActions({
   function applyMetadata(updated) {
     var current = state.note;
     if (!current || current.id !== updated.id || current.version > updated.version) return;
-    if (hasUnsaved() || writes.saving) {
+    if (hasUnsaved() || writes.saving || writes.external) {
       if (current.title === updated.title && current.content === updated.content) state.note = updated;
       return;
     }

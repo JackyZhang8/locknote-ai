@@ -1,5 +1,5 @@
 export function createPluginHost({
-  state, writes, $, window, document, tr, toast, hasUnsaved, flushSave, scheduleSave,
+  state, writes, $, window, document, tr, toast, hasUnsaved, flushSave, runExternalWrite, scheduleSave,
   renderEditor, refreshAll, applyMode, autosize, updateWordCount, closeSettings, selectNote,
   openForm, closeForm, closeCtxMenu
 }) {
@@ -87,16 +87,22 @@ export function createPluginHost({
           throw new Error('更新笔记必须提供读取时的 expectedVersion');
         }
         if (state.note && state.note.id === id && state.note.deletedAt) throw new Error('回收站笔记为只读');
-        var previous = state.note && state.note.id === id ? currentPluginNote() : null;
-        var note = await pluginRequest(pluginId, '/notes/' + encodeURIComponent(id), 'PATCH', patch);
-        if (state.note && state.note.id === id) {
-          var unchanged = !previous || ($('docTitle').value === previous.title && $('docBody').value === previous.content);
-          if (unchanged && state.note.version <= note.version) {
-            state.note = note;
+        const current = state.note?.id === id;
+        const previous = current ? currentPluginNote() : null;
+        async function updateNote() {
+          const updated = await pluginRequest(pluginId, '/notes/' + encodeURIComponent(id), 'PATCH', patch);
+          if (state.note?.id !== id || state.selectedId !== id || state.note.version > updated.version) return updated;
+          const changed = previous && ($('docTitle').value !== previous.title || $('docBody').value !== previous.content);
+          if (changed || hasUnsaved() || writes.saving || (!current && writes.external)) {
+            scheduleSave();
+            toast(tr('插件已更新笔记，保留你正在编辑的内容'));
+          } else {
+            state.note = updated;
             try { renderEditor(); } catch (error) { toast(tr('笔记已保存，界面刷新失败，请重新选择笔记')); }
           }
-          else { scheduleSave(); toast(tr('插件已更新笔记，保留你正在编辑的内容')); }
+          return updated;
         }
+        const note = await (current ? runExternalWrite(updateNote) : updateNote());
         try { await refreshAll({ keepSelection: true }); } catch (error) { toast(tr('笔记已保存，列表刷新失败，请重新选择笔记')); }
         pluginEvent('note:change', { note: note, source: 'plugin:' + pluginId, pluginId: pluginId });
         return note;

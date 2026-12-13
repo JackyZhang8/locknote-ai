@@ -16,7 +16,7 @@ export function createDrafts({
     if (!note || note.deletedAt || !draftPrefix()) return;
     try {
       var key = draftKey(note);
-      if (!hasUnsaved() && !writes.saving && !writes.history) {
+      if (!hasUnsaved() && !writes.saving && !writes.external) {
         window.localStorage.removeItem(key);
         return;
       }
@@ -56,7 +56,7 @@ export function createDrafts({
     if (storage.getItem(draft.key) !== draft.raw) throw new Error(tr('草稿已变化，请重新打开恢复窗口。'));
     var saved;
     if (action === 'restore') {
-      if (draft.plugin || writes.saving || hasUnsaved()) throw new Error(tr('请先另存为副本'));
+      if (draft.plugin || writes.saving || writes.external || hasUnsaved()) throw new Error(tr('请先另存为副本'));
       saved = await api('/notes/' + encodeURIComponent(draft.noteId) + '?checkpoint=true', {
         method: 'PATCH', body: { expectedVersion: draft.baseVersion, title: draft.title, content: draft.content }
       });

@@ -2,7 +2,7 @@ export function createWriteCoordinator({
   writes, performSave, hasUnsaved, toast, tr
 }) {
   async function flushSave() {
-    if (writes.history) return writes.history.then(flushSave, flushSave);
+    if (writes.external) return writes.external.then(flushSave, flushSave);
     if (writes.saving) return writes.saving.then(flushSave);
     try {
       writes.saving = performSave();
@@ -24,14 +24,15 @@ export function createWriteCoordinator({
     }
   }
 
-  async function runHistoryWrite(operation) {
+  async function runExternalWrite(operation) {
+    if (writes.saving || writes.external) throw new Error(tr('笔记正在写入，请稍后重试'));
     try {
-      writes.history = operation();
-      return await writes.history;
+      writes.external = Promise.resolve().then(operation);
+      return await writes.external;
     } finally {
-      writes.history = null;
+      writes.external = null;
     }
   }
 
-  return { flushSave, savedThen, reportActionError, runHistoryWrite };
+  return { flushSave, savedThen, reportActionError, runExternalWrite };
 }

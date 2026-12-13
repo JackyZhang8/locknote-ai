@@ -58,8 +58,8 @@ export function startWorkspace() {
 
   const state = createWorkspaceState(SIDEBAR_PAGE);
   const listRequests = createListRequests(state);
-  const writes = { saving: null, history: null, pluginSource: null };
-  const { flushSave, savedThen, reportActionError, runHistoryWrite } = createWriteCoordinator({
+  const writes = { saving: null, external: null, pluginSource: null };
+  const { flushSave, savedThen, reportActionError, runExternalWrite } = createWriteCoordinator({
     writes, performSave: () => performSave(), hasUnsaved, toast: message => toast(message), tr
   });
 
@@ -228,7 +228,7 @@ export function startWorkspace() {
         if (token === selectionToken) return selectNote(id, opts);
       });
     }
-    if (writes.saving || writes.history || hasUnsaved()) return afterSave();
+    if (writes.saving || writes.external || hasUnsaved()) return afterSave();
     discardSessionDraft(id);
     state.selectedId = id;
     state.preview = false;
@@ -237,7 +237,7 @@ export function startWorkspace() {
     selectionRequest = request;
     return api('/notes/' + encodeURIComponent(id), { signal: request.signal }).then(function (note) {
       if (token !== selectionToken || state.selectedId !== id) return;
-      if (writes.saving || writes.history || hasUnsaved()) return afterSave();
+      if (writes.saving || writes.external || hasUnsaved()) return afterSave();
       if (state.note?.id === id && state.note.version > note.version) return;
       state.note = note;
       // 默认视图可在设置里改：auto = AI 笔记/首屏用阅读，edit/preview 强制。
@@ -264,7 +264,7 @@ export function startWorkspace() {
   });
 
   const { host, pluginEvent, currentPluginNote, pluginRequest, pluginMenuAction, pluginContextMenu } = createPluginHost({
-    state, writes, $, window, document, tr, hasUnsaved, flushSave, selectNote, closeSettings,
+    state, writes, $, window, document, tr, hasUnsaved, flushSave, runExternalWrite, selectNote, closeSettings,
     openForm, closeForm, closeCtxMenu, toast: message => toast(message),
     scheduleSave: () => scheduleSave(), renderEditor: () => renderEditor(), refreshAll: options => refreshAll(options),
     applyMode: () => applyMode(), autosize: element => autosize(element), updateWordCount: () => updateWordCount()
@@ -537,7 +537,7 @@ export function startWorkspace() {
   }
 
   function importNoteFiles(files) {
-    if (writes.saving || hasUnsaved()) return savedThen(function () { return importNoteFiles(files); });
+    if (writes.saving || writes.external || hasUnsaved()) return savedThen(function () { return importNoteFiles(files); });
     return transfers.importNoteFiles(files);
   }
 
@@ -579,7 +579,7 @@ export function startWorkspace() {
   function closeDialog() { $('dialogOverlay').classList.remove('show'); }
 
   const { showHistory } = createHistory({
-    state, writes, $, window, api, tr, toast, hasUnsaved, savedThen, runHistoryWrite,
+    state, writes, $, window, api, tr, toast, hasUnsaved, savedThen, runExternalWrite,
     renderEditor, scheduleSave, refreshAll
   });
 

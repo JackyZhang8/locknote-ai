@@ -69,7 +69,7 @@ export function createSettings({
   }
 
   function openSettings(tab) {
-    if (writes.saving || hasUnsaved()) return savedThen(function () { openSettings(tab); });
+    if (writes.saving || writes.external || hasUnsaved()) return savedThen(function () { openSettings(tab); });
     closeDrawer();
     $('workspace').classList.remove('focus');
     setSettingsTab(tab || state.settingsTab || 'general');

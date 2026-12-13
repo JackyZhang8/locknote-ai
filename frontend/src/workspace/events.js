@@ -22,7 +22,7 @@ export function createWorkspaceEvents({
   function refreshChanges() {
     if (paused) return Promise.resolve();
     // Preserve notifications while typing; retry after the save has settled.
-    if (state.saveTimer || writes.saving || hasUnsaved()) {
+    if (state.saveTimer || writes.saving || writes.external || hasUnsaved()) {
       retryChangesLater();
       return Promise.resolve();
     }
@@ -44,12 +44,12 @@ export function createWorkspaceEvents({
       if (selected && (imported || ids.has(selected))) {
         return api('/notes/' + selected).then(function (note) {
           if (token === selectionVersion() && state.selectedId === selected && state.note && state.note.id === selected &&
-              state.note.version <= note.version && !hasUnsaved() && !writes.saving && !writes.history) {
+              state.note.version <= note.version && !hasUnsaved() && !writes.saving && !writes.external) {
             state.note = note; renderEditor();
           }
         }, function (err) {
           if (err.status !== 404) throw err;
-          if (token === selectionVersion() && state.selectedId === selected && !hasUnsaved() && !writes.saving && !writes.history) {
+          if (token === selectionVersion() && state.selectedId === selected && !hasUnsaved() && !writes.saving && !writes.external) {
             state.selectedId = null;
             state.note = null;
             renderEditor();

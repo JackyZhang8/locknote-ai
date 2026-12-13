@@ -18,7 +18,7 @@ export function createLifecycle({
   }
 
   function beforeUnload(event) {
-    if (hasUnsaved() || writes.saving || writes.history) {
+    if (hasUnsaved() || writes.saving || writes.external) {
       event.preventDefault();
       event.returnValue = '';
     }

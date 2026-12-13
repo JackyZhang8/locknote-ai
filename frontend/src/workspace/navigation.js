@@ -5,7 +5,7 @@ export function createNavigation({
 }) {
   function navigate(scope, searchActive) {
     closeSettings();
-    if (writes.saving || hasUnsaved()) return savedThen(function () { navigate(scope, searchActive); });
+    if (writes.saving || writes.external || hasUnsaved()) return savedThen(function () { navigate(scope, searchActive); });
     discardSessionDraft();
     invalidateSelection();
     state.scope = scope;

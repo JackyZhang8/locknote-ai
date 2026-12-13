@@ -23,6 +23,29 @@ test('plugin update refuses unsaved editor and missing expectedVersion before re
  await assert.rejects(()=>host.notes.update('n1',{content:'Replacement'},'test.plugin'),/expectedVersion/);
 });
 
+test('plugin updates serialize with history and preserve edits made while waiting', async () => {
+  const { createWriteCoordinator } = await import('../frontend/src/workspace/write-coordinator.js');
+  const writes = {};
+  let finish, saves = 0;
+  const coordinator = createWriteCoordinator({ writes, tr: String, performSave: async () => { saves++; } });
+  const { host, element } = await harness({
+    writes, ...coordinator, scheduleSave() {}, toast() {}, refreshAll: async () => {},
+    window: { LNPluginTransport: { request: () => new Promise(resolve => { finish = resolve; }) } }
+  });
+  element('docBody').value = 'Saved body';
+  const update = host.notes.update('n1', { expectedVersion: 3, content: 'remote' }, 'p');
+  const queued = coordinator.flushSave();
+  await assert.rejects(coordinator.runExternalWrite(assert.fail), /写入/);
+  assert.equal(saves, 0);
+  element('docBody').value = 'local';
+  finish({ id: 'n1', title: 'Saved', content: 'remote', version: 4 });
+  await update;
+  await queued;
+  assert.equal(saves, 1);
+  assert.equal(element('docBody').value, 'local');
+  assert.equal(writes.external, null);
+});
+
 test('plugin save retries keep their original version and never fall back to ordinary writes', async () => {
   const { createAutosave } = await import('../frontend/src/workspace/autosave.js');
   const { createWriteCoordinator } = await import('../frontend/src/workspace/write-coordinator.js');
@@ -125,8 +148,8 @@ test('write failures release the queue and reported errors do not produce duplic
   });
   await assert.rejects(coordinator.flushSave(), /sync failure/);
   assert.equal(writes.saving, null);
-  await assert.rejects(coordinator.runHistoryWrite(() => { throw failure; }), /sync failure/);
-  assert.equal(writes.history, null);
+  await assert.rejects(coordinator.runExternalWrite(() => { throw failure; }), /sync failure/);
+  assert.equal(writes.external, null);
   await coordinator.savedThen(assert.fail);
   failure.saveReported = true;
   await coordinator.savedThen(assert.fail);

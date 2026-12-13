@@ -229,6 +229,7 @@
     "另存为副本": "Save a copy",
     "原笔记已变化。另存副本可保留双方内容，取消则继续编辑本地草稿。": "The original note changed. Save a copy to keep both versions, or cancel to keep editing your local draft.",
     "笔记已变化，请重新保存": "The note changed. Please save again.",
+    "笔记正在写入，请稍后重试": "A note is being saved. Please try again shortly.",
     "（副本）": " (copy)",
     "保存失败：": "Save failed: ",
     "选择一篇笔记，开始阅读或写作。": "Pick a note to read or write.",
