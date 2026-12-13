@@ -1111,3 +1111,20 @@ test('backup buffer limit rejects oversized headers and stops unknown-length dow
   }
   await assert.rejects(readBackup({blob:assert.fail}, 9, () => {}, 'invalid', null, null, 8), {code:'backup_too_large'});
 });
+test('event overflow keeps selected note, recent changes and one library invalidation', async () => {
+  const {createWorkspaceEvents} = await import('../frontend/src/workspace/events.js');
+  const changes = [], state = {selectedId:'selected', note:{id:'selected', version:1}};
+  const events = createWorkspaceEvents({state, writes:{}, window:{LNListPerformance:{createQueue:() => () => {}}},
+    hasUnsaved:() => false, refreshAll:async () => {}, selectionVersion:() => 1, renderEditor() {},
+    api:async () => ({id:'selected', version:2}), pluginEvent:(_, change) => changes.push(change),
+    $:() => ({classList:{contains:() => false}})});
+  events.handleChange({noteId:'selected', type:'note.updated'});
+  for (let index=0; index<5000; index++) events.handleChange({noteId:String(index), type:'note.updated'});
+  await events.refreshChanges();
+  await events.refreshChanges();
+  assert.equal(state.note.version, 2);
+  assert.equal(changes.length, 1025);
+  assert.ok(changes.some(change => change.noteId === 'selected'));
+  assert.ok(changes.some(change => change.noteId === '4999'));
+  assert.equal(changes.filter(change => change.type === 'library.changed').length, 1);
+});

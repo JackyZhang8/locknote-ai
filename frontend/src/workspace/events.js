@@ -7,6 +7,8 @@ export function createWorkspaceEvents({
   var importedNotesChanged = false;
   var latestAIChange = null;
   var pendingPluginChanges = new Map();
+  const pendingLimit = 1024;
+  let overflow = null;
   var refreshRetry = null;
   var retryDelay = 1000;
   let paused = false;
@@ -37,7 +39,8 @@ export function createWorkspaceEvents({
       return Promise.resolve();
     }
     const current = generation;
-    var imported = importedNotesChanged;
+    const invalidation = overflow;
+    var imported = importedNotesChanged || !!invalidation;
     var aiChange = latestAIChange;
     var pluginChanges = Array.from(pendingPluginChanges.values());
     function notifyPlugin(change) {
@@ -75,6 +78,10 @@ export function createWorkspaceEvents({
       retryDelay = 1000;
       if (aiChange) toast(tr('AI 写入《') + aiChange.title + tr('》'), { ai: true });
       pluginChanges.forEach(notifyPlugin);
+      if (invalidation && overflow === invalidation) {
+        overflow = null;
+        pluginEvent('note:change', invalidation);
+      }
       if ($('drawer').classList.contains('show') && state.tab === 'activity') return loadActivity();
     }, function (err) {
       if (generation !== current) return;
@@ -95,7 +102,16 @@ export function createWorkspaceEvents({
       queueSettings();
       queueSystem();
     }
-    if (data.noteId) pendingPluginChanges.set(data.noteId, data);
+    if (data.noteId) {
+      pendingPluginChanges.delete(data.noteId);
+      pendingPluginChanges.set(data.noteId, data);
+      if (pendingPluginChanges.size > pendingLimit) {
+        const keys = pendingPluginChanges.keys();
+        const oldest = keys.next().value;
+        pendingPluginChanges.delete(oldest === state.selectedId ? keys.next().value : oldest);
+        overflow = {type:'library.changed', overflow:true};
+      }
+    }
     if (data.noteId && data.source && data.source !== 'web' && !data.source.startsWith('plugin:')) latestAIChange = data;
     if (data.type === 'notes.imported' || data.type === 'notes.batch' || data.type === 'library.changed') importedNotesChanged = true;
     queueChangeRefresh();
