@@ -97,8 +97,13 @@ func (s *Store) listNotes(ctx context.Context, f ListFilter, bodyBudget int) ([]
 
 	// The count never references notebooks (all predicates are on n), so drop
 	// the LEFT JOIN and let SQLite answer it from a covering index alone.
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, 0, err
+	}
+	defer tx.Rollback()
 	var total int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM notes n`+clause, args...).Scan(&total); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM notes n`+clause, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	if f.Offset >= total {
@@ -125,7 +130,7 @@ func (s *Store) listNotes(ctx context.Context, f ListFilter, bodyBudget int) ([]
 	q := projection + clause + " ORDER BY n.pinned DESC, " + order + ", n.rowid ASC LIMIT ? OFFSET ?"
 	args = append(args, f.Limit, f.Offset)
 
-	rows, err := s.db.QueryContext(ctx, q, args...)
+	rows, err := tx.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -161,7 +166,7 @@ func (s *Store) listNotes(ctx context.Context, f ListFilter, bodyBudget int) ([]
 		return nil, 0, err
 	}
 
-	tagMap, err := s.tagsForNotes(ctx, ids)
+	tagMap, err := tagsForNotes(ctx, tx, ids)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -208,7 +213,7 @@ func (s *Store) AllLiveNotes() ([]*Note, error) {
 		if end > len(ids) {
 			end = len(ids)
 		}
-		tagMap, err := s.tagsForNotes(context.Background(), ids[start:end])
+		tagMap, err := tagsForNotes(context.Background(), s.db, ids[start:end])
 		if err != nil {
 			return nil, err
 		}
@@ -222,7 +227,11 @@ func (s *Store) AllLiveNotes() ([]*Note, error) {
 	return notes, nil
 }
 
-func (s *Store) tagsForNotes(ctx context.Context, ids []string) (map[string][]string, error) {
+type contextQuerier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func tagsForNotes(ctx context.Context, db contextQuerier, ids []string) (map[string][]string, error) {
 	out := map[string][]string{}
 	if len(ids) == 0 {
 		return out, nil
@@ -232,7 +241,7 @@ func (s *Store) tagsForNotes(ctx context.Context, ids []string) (map[string][]st
 	for i, id := range ids {
 		args[i] = id
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT nt.note_id, t.name FROM note_tags nt JOIN tags t ON t.id = nt.tag_id
+	rows, err := db.QueryContext(ctx, `SELECT nt.note_id, t.name FROM note_tags nt JOIN tags t ON t.id = nt.tag_id
 		WHERE nt.note_id IN (`+placeholders+`) ORDER BY t.name`, args...)
 	if err != nil {
 		return nil, err

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 )
@@ -194,5 +195,34 @@ func TestConcurrentRevisionKeepsRelationsAndSearchTogether(t *testing.T) {
 	}
 	if err := first.CheckDatabase(); err != nil {
 		t.Fatal(err)
+	}
+}
+func TestPageTagsUsePinnedSnapshot(t *testing.T) {
+	reader := newTestStore(t)
+	writer, err := Open(reader.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { writer.Close() })
+	note, err := writer.CreateNote(NoteInput{Title: "snapshot", Tags: []string{"before"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	tx, err := reader.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	var version int
+	if err := tx.QueryRow(`SELECT version FROM notes WHERE id=?`, note.ID).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.UpdateNote(note.ID, NotePatch{Tags: &[]string{"after"}}); err != nil {
+		t.Fatal(err)
+	}
+	tags, err := tagsForNotes(ctx, tx, []string{note.ID})
+	if err != nil || len(tags[note.ID]) != 1 || tags[note.ID][0] != "before" {
+		t.Fatal(tags, err)
 	}
 }
