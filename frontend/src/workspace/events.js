@@ -119,10 +119,15 @@ export function createWorkspaceEvents({
     }
     if (!window.EventSource) return;
     var es = new window.EventSource('/api/events');
+    let interrupted = false;
     stopEvents = function () { es.close(); };
     es.addEventListener('ready', function () {
       if (current !== generation) return;
       $('mcpStatus').classList.remove('offline');
+      if (interrupted) {
+        interrupted = false;
+        handleChange({ type: 'library.changed' });
+      }
     });
     es.addEventListener('change', function (e) {
       if (current !== generation) return;
@@ -132,6 +137,7 @@ export function createWorkspaceEvents({
     });
     es.onerror = function () {
       if (current !== generation) return;
+      interrupted = true;
       $('mcpStatus').classList.add('offline');
     };
   }

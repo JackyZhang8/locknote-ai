@@ -227,6 +227,36 @@ test('workspace subscriptions release once and reconnect on resume', async () =>
   app.connectEvents();
   assert.equal(active, 1);
 });
+test('SSE ready reconciles missed changes once after repeated connection errors', async () => {
+  const {createWorkspaceEvents} = await import('../frontend/src/workspace/events.js');
+  let stream, queued = 0, refreshed = 0;
+  const state = {selectedId:'n', note:{id:'n', version:1}};
+  const events = createWorkspaceEvents({
+    state, writes:{}, listRequests:{cancel() {}}, selectionVersion:() => 1,
+    hasUnsaved:() => false, refreshAll:async () => { refreshed++; }, renderEditor() {},
+    api:async () => ({id:'n', version:2}),
+    $:() => ({classList:{add() {}, remove() {}, contains:() => false}}),
+    window:{
+      EventSource:class {
+        constructor() { stream = this; }
+        addEventListener(name, callback) { this[name] = callback; }
+        close() {}
+      },
+      LNListPerformance:{createQueue:() => () => { queued++; }}
+    }
+  });
+  events.connectEvents();
+  stream.ready();
+  assert.equal(queued, 0);
+  stream.onerror(); stream.onerror(); stream.ready(); stream.ready();
+  assert.equal(queued, 1);
+  await events.refreshChanges();
+  assert.equal(refreshed, 1);
+  assert.equal(state.note.version, 2);
+  events.disconnectEvents();
+  stream.onerror(); stream.ready();
+  assert.equal(queued, 1);
+});
 test('large preview bypasses Markdown and escapes HTML', () => {
   const {app, element} = appHarness();
   app.renderPreview('<script>' + '字'.repeat(360000));
