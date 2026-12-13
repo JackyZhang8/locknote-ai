@@ -184,7 +184,7 @@ export function startWorkspace() {
     });
   }
 
-  let { loadNotes, renderList, renderListWindow, bindNoteList } = createNoteList({
+  const { loadNotes, renderList, renderListWindow, bindNoteList } = createNoteList({
     state, listRequests, $, tr, fmt, icon, esc, clampChars, dateLabel, scopeLabel, LOAD_AHEAD,
     api, selectNote, window, document, toast: message => toast(message), renderEditor: () => renderEditor()
   });
@@ -909,7 +909,7 @@ export function startWorkspace() {
   const { navigate, handleShortcut, bindNavigation } = createNavigation({
     state, writes, $, window, closeSettings, settingsOpen, hasUnsaved, savedThen,
     discardSessionDraft, invalidateSelection: () => { selectionToken++; },
-    renderLibrary, loadNotes: () => loadNotes(), flushSave, reportActionError, newNote, closeTagPicker,
+    renderLibrary, loadNotes, flushSave, reportActionError, newNote, closeTagPicker,
     contextOpen: () => ctxItems.length > 0, closeCtxMenu, closeForm, closeDrawer, closeDialog,
     openNotebookMenu, openTagMenu, openNoteMenu
   });
@@ -953,7 +953,7 @@ export function startWorkspace() {
   const { handleChange, refreshChanges, connectEvents, disconnectEvents } = createWorkspaceEvents({
     state, writes, listRequests, $, tr, window, hasUnsaved, pluginEvent, loadActivity, loadSystem,
     loadSettings, refreshLanguage, selectionVersion: () => selectionToken,
-    api: path => api(path), toast: (...args) => toast(...args),
+    api, toast: (...args) => toast(...args),
     refreshAll: options => refreshAll(options), renderEditor: () => renderEditor()
   });
 

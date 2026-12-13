@@ -1,41 +1,46 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const workspaceSource = require('./workspace-source.cjs');
-const vm=require('node:vm');
-function harness() {
- const els=new Map();
- const element=id=>{ if(!els.has(id))els.set(id,{value:'',classList:{contains(){return false}}});return els.get(id); };
- const window={LNListPerformance:require('./runtime-helper.cjs'),LNI18N:{tr:x=>x}};
- let src=workspaceSource().replace('  init();','  window.testState = state;');
- vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:element},setTimeout,clearTimeout,console,URLSearchParams});
- window.testState.note={id:'n1',title:'Saved',content:'Saved body',version:3};window.testState.selectedId='n1';
- element('docTitle').value='Saved';element('docBody').value='Unsaved body';
- return {window,host:window.LNPluginHost,element};
+async function harness(overrides = {}) {
+  const { createPluginHost } = await import('../frontend/src/workspace/plugin-host.js');
+  const fields = { docTitle: { value: 'Saved' }, docBody: { value: 'Unsaved body' } };
+  const element = id => fields[id] || { classList: { contains: () => false } };
+  const state = { selectedId: 'n1', note: { id: 'n1', title: 'Saved', content: 'Saved body', version: 3 } };
+  const deps = {
+    state, $: element, writes: {}, tr: String, window: {},
+    hasUnsaved: () => fields.docTitle.value !== state.note.title || fields.docBody.value !== state.note.content,
+    ...overrides
+  };
+  return { ...deps, element, ...createPluginHost(deps) };
 }
 test('plugin current note reads the editor buffer without losing revision identity',async()=>{
- const {host}=harness();assert.ok(host,'workspace must expose plugin host');
+ const {host}=await harness();assert.ok(host,'workspace must expose plugin host');
  const note=await host.notes.current('test.plugin');assert.equal(note.content,'Unsaved body');assert.equal(note.version,3);assert.equal(note.unsaved,true);
 });
 test('plugin update refuses unsaved editor and missing expectedVersion before requesting backend',async()=>{
- const {host,element}=harness();assert.ok(host,'workspace must expose plugin host');
+ const {host,element}=await harness();assert.ok(host,'workspace must expose plugin host');
  await assert.rejects(()=>host.notes.update('n1',{content:'Replacement',expectedVersion:3},'test.plugin'),/未保存|unsaved/);
  element('docBody').value='Saved body';
  await assert.rejects(()=>host.notes.update('n1',{content:'Replacement'},'test.plugin'),/expectedVersion/);
 });
 
-test('plugin save retries keep their original version and never fall back to ordinary writes',async()=>{
- const els=new Map();const element=id=>{if(!els.has(id))els.set(id,{value:'',textContent:'',classList:{contains(){return false},add(){},remove(){}}});return els.get(id)};
- const requests=[];
- const window={LNReactUI:{renderRegion(){}},LNListPerformance:require('./runtime-helper.cjs'),LNI18N:{tr:x=>x},LNPluginTransport:{request:async(id,path,method,body)=>{requests.push({kind:'plugin',id,body});throw new Error('409 conflict')}}};
- let src=workspaceSource().replace('  init();','  window.review={state,flushSave,setSource(id){writes.pluginSource={pluginId:id,noteId:state.note.id,expectedVersion:state.note.version}}};');
- vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:element},setTimeout:()=>0,clearTimeout,console,URLSearchParams,fetch:async()=>{requests.push({kind:'normal'});throw new Error('unexpected normal write')}});
- window.review.state.note={id:'n1',title:'Saved',content:'Old',version:3};window.review.state.selectedId='n1';element('docTitle').value='Saved';element('docBody').value='Plugin edit';window.review.setSource('test.plugin');
- await assert.rejects(()=>window.review.flushSave(),/409/);
- window.review.state.note.version=4;
- await assert.rejects(()=>window.review.flushSave(),/409/);
- assert.deepEqual(requests.map(request=>request.kind),['plugin','plugin']);
- assert.deepEqual(requests.map(request=>request.body.expectedVersion),[3,3]);
- assert.deepEqual(requests.map(request=>request.id),['test.plugin','test.plugin']);
+test('plugin save retries keep their original version and never fall back to ordinary writes', async () => {
+  const { createAutosave } = await import('../frontend/src/workspace/autosave.js');
+  const { createWriteCoordinator } = await import('../frontend/src/workspace/write-coordinator.js');
+  const requests = [];
+  const deps = await harness({
+    window: { LNPluginTransport: { async request(id, path, method, body) {
+      requests.push({ id, path, method, version: body.expectedVersion });
+      throw new Error('409 conflict');
+    } } },
+    api: assert.fail, toast() {}, persistDraft() {}, showDraftDownload() {}
+  });
+  deps.writes.pluginSource = { pluginId: 'test.plugin', noteId: 'n1', expectedVersion: 3 };
+  const { performSave } = createAutosave(deps);
+  const { flushSave } = createWriteCoordinator({ ...deps, performSave });
+  await assert.rejects(flushSave(), /409/);
+  deps.state.note.version = 4;
+  await assert.rejects(flushSave(), /409/);
+  assert.deepEqual(requests, Array(2).fill({ id: 'test.plugin', path: '/notes/n1', method: 'PATCH', version: 3 }));
 });
 
 test('local and desktop note notifications are delivered once in either order', async () => {
@@ -54,45 +59,59 @@ test('local and desktop note notifications are delivered once in either order', 
   assert.equal(events.length, 6);
 });
 
-test('desktop change reaches plugins after the selected note buffer refreshes',async()=>{
- let runRefresh;const versions=[];
- const window={LNListPerformance:{...require('./runtime-helper.cjs'),createQueue(run){runRefresh=run;return ()=>{}}},LNI18N:{tr:x=>x},dispatchEvent(){versions.push(window.review.state.note.version)}};
- let src=workspaceSource().replace('  init();',"  window.review={state,handleChange}; refreshAll=async function(){}; api=async function(){return {id:'n1',title:'Note',content:'Body',version:2}}; renderEditor=function(){};");
- const el={value:'Body',classList:{contains(){return false}}};
- vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:id=>id==='docTitle'?{value:'Note'}:el},setTimeout:()=>0,clearTimeout,console,URLSearchParams,CustomEvent:class{constructor(type,options){this.detail=options.detail}}});
- window.review.state.note={id:'n1',title:'Note',content:'Body',version:1};window.review.state.selectedId='n1';
- window.review.handleChange({type:'note.updated',noteId:'n1',version:2,source:'web'});
- await runRefresh();
- assert.deepEqual(versions,[2]);
+async function notifySelected(type, api) {
+  const { createWorkspaceEvents } = await import('../frontend/src/workspace/events.js');
+  const versions = [];
+  const deps = await harness({
+    window: {
+      LNListPerformance: { createQueue: () => () => {} },
+      dispatchEvent: () => versions.push(deps.state.note?.version ?? null)
+    },
+    api, refreshAll: async () => {}, selectionVersion: () => 1, renderEditor() {},
+    hasUnsaved: () => false, toast() {}, listRequests: { cancel() {} }
+  });
+  const events = createWorkspaceEvents(deps);
+  events.handleChange({ type, noteId: 'n1', version: 4, source: 'web' });
+  await events.refreshChanges();
+  events.disconnectEvents();
+  return versions;
+}
+
+test('desktop change reaches plugins after the selected note buffer refreshes', async () => {
+  const versions = await notifySelected('note.updated', async () => ({ id: 'n1', version: 4 }));
+  assert.deepEqual(versions, [4]);
 });
 
-test('deleted note notifications survive a missing selected note during refresh',async()=>{
- let runRefresh;const versions=[];
- const window={LNListPerformance:{...require('./runtime-helper.cjs'),createQueue(run){runRefresh=run;return ()=>{}}},LNI18N:{tr:x=>x},dispatchEvent(){versions.push(window.review.state.note.version)}};
- let src=workspaceSource().replace('  init();',"  window.review={state,handleChange}; refreshAll=async function(){}; api=async function(){throw new Error('404 note removed')}; toast=function(){}; renderEditor=function(){};");
- const el={value:'Body',classList:{contains(){return false}}};
- vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:id=>id==='docTitle'?{value:'Note'}:el},setTimeout:()=>0,clearTimeout,console,URLSearchParams,CustomEvent:class{constructor(type,options){this.detail=options.detail}}});
- window.review.state.note={id:'n1',title:'Note',content:'Body',version:1};window.review.state.selectedId='n1';
- window.review.handleChange({type:'note.deleted',noteId:'n1',version:1,source:'web'});
- await runRefresh();
- assert.deepEqual(versions,[1]);
+test('deleted note notifications survive a failed refresh or a missing selected note', async () => {
+  for (const status of [503, 404]) {
+    const versions = await notifySelected('note.deleted', async () => {
+      throw Object.assign(new Error('unavailable'), { status });
+    });
+    assert.deepEqual(versions, [status === 404 ? null : 3]);
+  }
 });
 
-test('search navigation stays selected through rerenders and switches back on note navigation',()=>{
- const elements=new Map();
- const element=id=>{if(!elements.has(id)){const classes=new Set(id==='settingsPage'?['hidden']:[]);elements.set(id,{value:'',classList:{contains:c=>classes.has(c),add:c=>classes.add(c),remove:c=>classes.delete(c),toggle(c,on){if(on)classes.add(c);else classes.delete(c)}},focus(){}})}return elements.get(id)};
- const window={LNListPerformance:require('./runtime-helper.cjs'),LNI18N:{tr:x=>x},LNReactUI:{renderRegion(){}}};
- let src=workspaceSource().replace('  init();','  window.review={state,navigate,renderLibrary}; loadNotes=function(){};');
- vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:element,querySelector(){return null}},setTimeout,clearTimeout,console,URLSearchParams});
- window.review.navigate('all',true);
- for(let i=0;i<3;i++)window.review.renderLibrary();
- assert.equal(element('searchNav').classList.contains('active'),true);
- assert.equal(element('notesNav').classList.contains('active'),false);
- window.review.navigate('recent');
- assert.equal(element('searchNav').classList.contains('active'),false);
- assert.equal(element('recentNav').classList.contains('active'),true);
- window.review.navigate('all');
- assert.equal(element('notesNav').classList.contains('active'),true);
+test('search navigation stays selected through rerenders and switches back on note navigation', async () => {
+  const { createSidebar } = await import('../frontend/src/workspace/sidebar.js');
+  const { createNavigation } = await import('../frontend/src/workspace/navigation.js');
+  const { createWorkspaceState } = await import('../frontend/src/workspace/state.js');
+  const active = new Set();
+  const deps = {
+    state: createWorkspaceState(60), writes: {}, tr: String, icon: String, esc: String, clampChars: String,
+    $: id => ({ classList: { toggle(name, on) { if (on) active.add(id); else active.delete(id); } } }),
+    window: { LNReactUI: { renderRegion() {} } }, document: { querySelector: () => null },
+    settingsOpen: () => false, closeSettings() {}, hasUnsaved: () => false,
+    discardSessionDraft() {}, invalidateSelection() {}, loadNotes() {}
+  };
+  const { renderLibrary } = createSidebar(deps);
+  const { navigate } = createNavigation({ ...deps, renderLibrary });
+  navigate('all', true);
+  renderLibrary();
+  assert.deepEqual([...active], ['searchNav']);
+  navigate('recent');
+  assert.deepEqual([...active], ['recentNav']);
+  navigate('all');
+  assert.deepEqual([...active], ['notesNav']);
 });
 
 test('write failures release the queue and reported errors do not produce duplicate notices', async () => {
@@ -198,11 +217,17 @@ test('placeholder cleanup protects notes referenced by pending AI drafts', async
   assert.deepEqual(removed, ['/notes/blank/discard-placeholder']);
 });
 
-test('committed plugin create still returns its receipt if refreshing the list fails',async()=>{
- const notices=[],events=[];
- const window={LNListPerformance:require('./runtime-helper.cjs'),LNI18N:{tr:x=>x},LNPluginTransport:{request:async()=>({id:'created',title:'N',content:'Body',version:1})},dispatchEvent:e=>events.push(e.detail)};
- let src=workspaceSource().replace('  init();',"  refreshAll=async function(){throw Error('refresh failed')};toast=function(message){notices.push(message)};")
- vm.runInNewContext(src+';startWorkspace();',{window,notices,document:{getElementById:()=>({})},setTimeout,clearTimeout,console,CustomEvent:class{constructor(_type,options){this.detail=options.detail}}})
- const saved=await window.LNPluginHost.notes.create({content:'Body'},'p')
- assert.equal(saved.id,'created');assert.equal(events[0].payload.note.id,'created');assert.ok(notices.length>0)
-})
+test('committed plugin create still returns its receipt if refreshing the list fails', async () => {
+  const notices = [], events = [];
+  const { host } = await harness({
+    window: {
+      LNPluginTransport: { request: async () => ({ id: 'created', title: 'N', content: 'Body', version: 1 }) },
+      dispatchEvent: event => events.push(event.detail)
+    },
+    refreshAll: async () => { throw new Error('refresh failed'); }, toast: message => notices.push(message)
+  });
+  const saved = await host.notes.create({ content: 'Body' }, 'p');
+  assert.equal(saved.id, 'created');
+  assert.equal(events[0].payload.note.id, 'created');
+  assert.equal(notices.length, 1);
+});
