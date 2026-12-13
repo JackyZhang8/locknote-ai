@@ -1,6 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const workspaceSource = require('./workspace-source.cjs');
 const vm = require('node:vm');
 const performanceTools = require('./runtime-helper.cjs');
 
@@ -15,7 +15,7 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}, storage) {
     return elements.get(id);
   }
   const window = {LNListPerformance:performanceTools,LNI18N:{tr:s=>s},LNReactUI:{renderRegion(el,html){el.innerHTML=html;}}};
-  let source = fs.readFileSync('frontend/src/controller.js','utf8');
+  let source = workspaceSource();
   window.localStorage = storage;
   source=source.replace('  init();', `
     renderEditor = renderLibrary = closeTagPicker = closeSettings = function () {};
@@ -26,10 +26,17 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}, storage) {
     queueChangeRefresh = function () {};
     window.testApp = {state, selectNote, newNote, flushSave, savedThen, handleChange, refreshChanges, scheduleSave, persistDraft, clearSavedDraft, recoveryDrafts,
       recoverDraft, loadNotes, connectEvents, disconnectEvents, renderPreview, render:renderList, window:renderListWindow, model:function(){return virtualModel;}};`);
-  source = source.replace('export function startWorkspace()', 'function startWorkspace()') + '; startWorkspace();';
+  source += '; startWorkspace();';
   vm.runInNewContext(source,{window, fetch, TextEncoder, AbortController, URLSearchParams, document:{getElementById:element,activeElement:null},...timers,console});
   return {app:window.testApp,rows:element('rows'),element,window};
 }
+test('library transfers reject unsupported files before requesting a write', async () => {
+  const {createLibraryTransfers} = await import('../frontend/src/workspace/library-transfers.js');
+  const notices = [];
+  const transfers = createLibraryTransfers({tr:text => text, toast:text => notices.push(text)});
+  await transfers.importNoteFiles([{name:'sample.pdf'}]);
+  assert.deepEqual(notices, ['只支持 Markdown 或 ZIP']);
+});
 test('superseded searches abort without resetting the next loading state', async () => {
   const pending = [];
   const {app} = appHarness((url, {signal}) => new Promise((resolve, reject) => {

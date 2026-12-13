@@ -1,12 +1,12 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const fs=require('node:fs');
+const workspaceSource = require('./workspace-source.cjs');
 const vm=require('node:vm');
 function harness() {
  const els=new Map();
  const element=id=>{ if(!els.has(id))els.set(id,{value:'',classList:{contains(){return false}}});return els.get(id); };
  const window={LNListPerformance:require('./runtime-helper.cjs'),LNI18N:{tr:x=>x}};
- let src=fs.readFileSync('frontend/src/controller.js','utf8').replace('export function startWorkspace()','function startWorkspace()').replace('  init();','  window.testState = state;');
+ let src=workspaceSource().replace('  init();','  window.testState = state;');
  vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:element},setTimeout,clearTimeout,console,URLSearchParams});
  window.testState.note={id:'n1',title:'Saved',content:'Saved body',version:3};window.testState.selectedId='n1';
  element('docTitle').value='Saved';element('docBody').value='Unsaved body';
@@ -27,7 +27,7 @@ test('plugin save retries keep their original version and never fall back to ord
  const els=new Map();const element=id=>{if(!els.has(id))els.set(id,{value:'',textContent:'',classList:{contains(){return false},add(){},remove(){}}});return els.get(id)};
  const requests=[];
  const window={LNReactUI:{renderRegion(){}},LNListPerformance:require('./runtime-helper.cjs'),LNI18N:{tr:x=>x},LNPluginTransport:{request:async(id,path,method,body)=>{requests.push({kind:'plugin',id,body});throw new Error('409 conflict')}}};
- let src=fs.readFileSync('frontend/src/controller.js','utf8').replace('export function startWorkspace()','function startWorkspace()').replace('  init();','  window.review={state,flushSave,setSource(id){pendingPluginSource={pluginId:id,noteId:state.note.id,expectedVersion:state.note.version}}};');
+ let src=workspaceSource().replace('  init();','  window.review={state,flushSave,setSource(id){pendingPluginSource={pluginId:id,noteId:state.note.id,expectedVersion:state.note.version}}};');
  vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:element},setTimeout:()=>0,clearTimeout,console,URLSearchParams,fetch:async()=>{requests.push({kind:'normal'});throw new Error('unexpected normal write')}});
  window.review.state.note={id:'n1',title:'Saved',content:'Old',version:3};window.review.state.selectedId='n1';element('docTitle').value='Saved';element('docBody').value='Plugin edit';window.review.setSource('test.plugin');
  await assert.rejects(()=>window.review.flushSave(),/409/);
@@ -41,7 +41,7 @@ test('plugin save retries keep their original version and never fall back to ord
 test('local and desktop note notifications are delivered once in either order',()=>{
  const events=[];
  const window={LNListPerformance:require('./runtime-helper.cjs'),LNI18N:{tr:x=>x},dispatchEvent:event=>events.push(event.detail)};
- let src=fs.readFileSync('frontend/src/controller.js','utf8').replace('export function startWorkspace()','function startWorkspace()').replace('  init();','  window.review={pluginEvent};');
+ let src=workspaceSource().replace('  init();','  window.review={pluginEvent};');
  vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:()=>({})},setTimeout:()=>0,clearTimeout,console,URLSearchParams,CustomEvent:class{constructor(type,options){this.detail=options.detail}}});
  const emit=payload=>window.review.pluginEvent('note:change',payload);
  for(const first of ['local','desktop']){
@@ -58,7 +58,7 @@ test('local and desktop note notifications are delivered once in either order',(
 test('desktop change reaches plugins after the selected note buffer refreshes',async()=>{
  let runRefresh;const versions=[];
  const window={LNListPerformance:{...require('./runtime-helper.cjs'),createQueue(run){runRefresh=run;return ()=>{}}},LNI18N:{tr:x=>x},dispatchEvent(){versions.push(window.review.state.note.version)}};
- let src=fs.readFileSync('frontend/src/controller.js','utf8').replace('export function startWorkspace()','function startWorkspace()').replace('  init();',"  window.review={state,handleChange}; refreshAll=async function(){}; api=async function(){return {id:'n1',title:'Note',content:'Body',version:2}}; renderEditor=function(){};");
+ let src=workspaceSource().replace('  init();',"  window.review={state,handleChange}; refreshAll=async function(){}; api=async function(){return {id:'n1',title:'Note',content:'Body',version:2}}; renderEditor=function(){};");
  const el={value:'Body',classList:{contains(){return false}}};
  vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:id=>id==='docTitle'?{value:'Note'}:el},setTimeout:()=>0,clearTimeout,console,URLSearchParams,CustomEvent:class{constructor(type,options){this.detail=options.detail}}});
  window.review.state.note={id:'n1',title:'Note',content:'Body',version:1};window.review.state.selectedId='n1';
@@ -70,7 +70,7 @@ test('desktop change reaches plugins after the selected note buffer refreshes',a
 test('deleted note notifications survive a missing selected note during refresh',async()=>{
  let runRefresh;const versions=[];
  const window={LNListPerformance:{...require('./runtime-helper.cjs'),createQueue(run){runRefresh=run;return ()=>{}}},LNI18N:{tr:x=>x},dispatchEvent(){versions.push(window.review.state.note.version)}};
- let src=fs.readFileSync('frontend/src/controller.js','utf8').replace('export function startWorkspace()','function startWorkspace()').replace('  init();',"  window.review={state,handleChange}; refreshAll=async function(){}; api=async function(){throw new Error('404 note removed')}; toast=function(){}; renderEditor=function(){};");
+ let src=workspaceSource().replace('  init();',"  window.review={state,handleChange}; refreshAll=async function(){}; api=async function(){throw new Error('404 note removed')}; toast=function(){}; renderEditor=function(){};");
  const el={value:'Body',classList:{contains(){return false}}};
  vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:id=>id==='docTitle'?{value:'Note'}:el},setTimeout:()=>0,clearTimeout,console,URLSearchParams,CustomEvent:class{constructor(type,options){this.detail=options.detail}}});
  window.review.state.note={id:'n1',title:'Note',content:'Body',version:1};window.review.state.selectedId='n1';
@@ -83,7 +83,7 @@ test('search navigation stays selected through rerenders and switches back on no
  const elements=new Map();
  const element=id=>{if(!elements.has(id)){const classes=new Set(id==='settingsPage'?['hidden']:[]);elements.set(id,{value:'',classList:{contains:c=>classes.has(c),add:c=>classes.add(c),remove:c=>classes.delete(c),toggle(c,on){if(on)classes.add(c);else classes.delete(c)}},focus(){}})}return elements.get(id)};
  const window={LNListPerformance:require('./runtime-helper.cjs'),LNI18N:{tr:x=>x},LNReactUI:{renderRegion(){}}};
- let src=fs.readFileSync('frontend/src/controller.js','utf8').replace('export function startWorkspace()','function startWorkspace()').replace('  init();','  window.review={state,navigate,renderLibrary}; loadNotes=function(){}; discardSessionDraft=function(){};');
+ let src=workspaceSource().replace('  init();','  window.review={state,navigate,renderLibrary}; loadNotes=function(){}; discardSessionDraft=function(){};');
  vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:element,querySelector(){return null}},setTimeout,clearTimeout,console,URLSearchParams});
  window.review.navigate('all',true);
  for(let i=0;i<3;i++)window.review.renderLibrary();
@@ -100,7 +100,7 @@ test('history restore preserves edits entered while response is pending',async()
  const els=new Map(),element=id=>{if(!els.has(id))els.set(id,{value:'',textContent:'',classList:{contains(){return false},add(){},remove(){}}});return els.get(id)};
  let bridge,resolveRequest;
  const window={LNListPerformance:require('./runtime-helper.cjs'),LNI18N:{tr:x=>x},LNHistory:{open:value=>{bridge=value}}};
- let src=fs.readFileSync('frontend/src/controller.js','utf8').replace('export function startWorkspace()','function startWorkspace()').replace('  init();', '  window.review={state,showHistory}; savedThen=fn=>fn(); refreshAll=()=>Promise.resolve(); renderEditor=()=>{document.getElementById("docTitle").value=state.note.title;document.getElementById("docBody").value=state.note.content;}; scheduleSave=()=>{};');
+ let src=workspaceSource().replace('  init();', '  window.review={state,showHistory}; savedThen=fn=>fn(); refreshAll=()=>Promise.resolve(); renderEditor=()=>{document.getElementById("docTitle").value=state.note.title;document.getElementById("docBody").value=state.note.content;}; scheduleSave=()=>{};');
  vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:element},setTimeout,clearTimeout,console,URLSearchParams,fetch:()=>new Promise(resolve=>{resolveRequest=resolve})});
  window.review.state.note={id:'n1',title:'Title',content:'Original',version:3};window.review.state.selectedId='n1';element('docTitle').value='Title';element('docBody').value='Original';window.review.showHistory();
  const pending=bridge.restore('r1',3);element('docBody').value='New input while waiting';resolveRequest({status:200,ok:true,json:async()=>({id:'n1',title:'Old title',content:'Restored',version:4})});await pending;
@@ -111,7 +111,7 @@ test('autosave waits for history writes before saving a newer editor buffer',asy
  const els=new Map(),element=id=>{if(!els.has(id))els.set(id,{value:'',classList:{contains(){return false}}});return els.get(id)};
  let bridge,resolveRequest,saves=0;
  const window={LNListPerformance:require('./runtime-helper.cjs'),LNI18N:{tr:x=>x},LNHistory:{open:value=>{bridge=value}},save(){saves++;return Promise.resolve()}};
- let src=fs.readFileSync('frontend/src/controller.js','utf8').replace('export function startWorkspace()','function startWorkspace()').replace('  init();','  window.review={state,showHistory,flushSave}; savedThen=fn=>fn(); refreshAll=()=>Promise.resolve(); renderEditor=()=>{}; scheduleSave=()=>{}; performSave=()=>window.save();');
+ let src=workspaceSource().replace('  init();','  window.review={state,showHistory,flushSave}; savedThen=fn=>fn(); refreshAll=()=>Promise.resolve(); renderEditor=()=>{}; scheduleSave=()=>{}; performSave=()=>window.save();');
  vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:element},setTimeout,clearTimeout,console,URLSearchParams,fetch:()=>new Promise(resolve=>{resolveRequest=resolve})});
  for(const operation of ['restore','undo','failed-restore']){
   window.review.state.note={id:'n1',title:'Title',content:'Original',version:3};window.review.state.selectedId='n1';element('docTitle').value='Title';element('docBody').value='Original';window.review.showHistory();
@@ -134,7 +134,7 @@ test('autosave waits for history writes before saving a newer editor buffer',asy
 test('placeholder cleanup protects notes referenced by pending AI drafts',async()=>{
  let protectedNote=true;const removed=[];
  const window={LNListPerformance:require('./runtime-helper.cjs'),LNI18N:{tr:x=>x},LNHasPendingNoteChange:id=>protectedNote && id==='blank'};
- let src=fs.readFileSync('frontend/src/controller.js','utf8').replace('export function startWorkspace()','function startWorkspace()').replace('  init();',"  window.review={state,sessionDrafts,discardSessionDraft}; hasUnsaved=function(){return false}; api=async function(path){removed.push(path)}; renderList=function(){};loadMeta=function(){};loadStats=function(){};");
+ let src=workspaceSource().replace('  init();',"  window.review={state,sessionDrafts,discardSessionDraft}; hasUnsaved=function(){return false}; api=async function(path){removed.push(path)}; renderList=function(){};loadMeta=function(){};loadStats=function(){};");
  vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:()=>({})},removed,setTimeout,clearTimeout,console});
  const {state,sessionDrafts,discardSessionDraft}=window.review;
  state.note={id:'blank',title:'未命名笔记',content:'',tags:[],version:1};sessionDrafts.add('blank');
@@ -145,7 +145,7 @@ test('placeholder cleanup protects notes referenced by pending AI drafts',async(
 test('committed plugin create still returns its receipt if refreshing the list fails',async()=>{
  const notices=[],events=[];
  const window={LNListPerformance:require('./runtime-helper.cjs'),LNI18N:{tr:x=>x},LNPluginTransport:{request:async()=>({id:'created',title:'N',content:'Body',version:1})},dispatchEvent:e=>events.push(e.detail)};
- let src=fs.readFileSync('frontend/src/controller.js','utf8').replace('export function startWorkspace()','function startWorkspace()').replace('  init();',"  refreshAll=async function(){throw Error('refresh failed')};toast=function(message){notices.push(message)};")
+ let src=workspaceSource().replace('  init();',"  refreshAll=async function(){throw Error('refresh failed')};toast=function(message){notices.push(message)};")
  vm.runInNewContext(src+';startWorkspace();',{window,notices,document:{getElementById:()=>({})},setTimeout,clearTimeout,console,CustomEvent:class{constructor(_type,options){this.detail=options.detail}}})
  const saved=await window.LNPluginHost.notes.create({content:'Body'},'p')
  assert.equal(saved.id,'created');assert.equal(events[0].payload.note.id,'created');assert.ok(notices.length>0)
