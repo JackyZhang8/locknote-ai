@@ -1,5 +1,8 @@
 import { DEFAULT_PREFS, createWorkspaceState, createListRequests } from './workspace/state.js';
 import { createLibraryTransfers } from './workspace/library-transfers.js';
+import { createLibraryActions } from './workspace/library-actions.js';
+import { createNoteTags } from './workspace/note-tags.js';
+import { createSidebar } from './workspace/sidebar.js';
 import { createNoteActions } from './workspace/note-actions.js';
 import { formatDateLabel } from './workspace/date-label.js';
 import { createNavigation } from './workspace/navigation.js';
@@ -29,8 +32,6 @@ export function startWorkspace() {
   var LOAD_AHEAD = 260;
   // 侧栏同样分批渲染：几千个标签一次性塞进 DOM 会拖慢首屏并制造超长滚动区。
   var SIDEBAR_PAGE = 60;
-  // 侧栏与列表里允许显示的最大字数，超出用省略号；完整名称放在 title 上。
-  var NAV_LABEL_CHARS = 24;
 
   var clampChars = function (s, max) {
     var chars = Array.from(String(s == null ? '' : s));
@@ -114,7 +115,7 @@ export function startWorkspace() {
   let { loadSettings, refreshLanguage, renderSettingsInfo, openSettings, closeSettings,
     settingsOpen, bindSettings } = createSettings({
     state, writes, $, tr, i18n, esc, DEFAULT_PREFS, api, toast, hasUnsaved, savedThen, closeDrawer,
-    renderLibrary, renderEditor: () => renderEditor(), renderList: () => renderList(),
+    renderLibrary: () => renderLibrary(), renderEditor: () => renderEditor(), renderList: () => renderList(),
     loadSystem, loadActivity, copyText
   });
   const transfers = createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSettingsInfo });
@@ -196,89 +197,9 @@ export function startWorkspace() {
 
   /* ------------------------------------------------------------- library */
 
-  function navRow(scope, name, symbol, count, extraClass, attrs) {
-    return '<button class="navrow ' + (state.scope === scope ? 'active' : '') + ' ' + (extraClass || '') + '" data-scope="' + esc(scope) + '" ' + (attrs || '') + '>' +
-      symbol + '<span title="' + esc(name) + '">' + esc(clampChars(name, NAV_LABEL_CHARS)) + '</span>' +
-      '<span class="count">' + (count == null ? '' : count) + '</span></button>';
-  }
-
-  function sidebarMore(kind, shown, total) {
-    if (shown >= total) return '';
-    return '<button class="list-more" data-sidebar-more="' + kind + '">' +
-      esc(fmt('显示更多 · 已显示 {0} / {1}', shown, total)) + '</button>';
-  }
-
-  // 侧栏分批：滚动到底部或点击「显示更多」时再追加一批，避免首屏塞进几千个节点。
-  function growSidebar(kind) {
-    var lib = document.querySelector('.library');
-    var scroll = lib ? lib.scrollTop : 0;
-    var before = kind === 'tags' ? state.tagLimit : state.folderLimit;
-    if (kind === 'tags') state.tagLimit = Math.min(state.tags.length, state.tagLimit + SIDEBAR_PAGE);
-    else state.folderLimit = Math.min(state.notebooks.length, state.folderLimit + SIDEBAR_PAGE);
-    var after = kind === 'tags' ? state.tagLimit : state.folderLimit;
-    if (after === before) return false;
-    renderLibrary();
-    if (lib) lib.scrollTop = scroll;
-    return true;
-  }
-
-  function renderLibrary() {
-    var st = state.stats || {};
-    var uncat = 0;
-    (st.byNotebook || []).forEach(function (b) { if (b.label === '未分类') uncat = b.count; });
-
-    // 当前选中的分类/标签即使排在后面也要渲染出来，否则高亮会丢失。
-    if (state.scope.indexOf('notebook:') === 0) {
-      var nbIdx = state.notebooks.findIndex(function (n) { return n.id === state.scope.slice(9); });
-      if (nbIdx >= state.folderLimit) state.folderLimit = nbIdx + 1;
-    }
-    if (state.scope.indexOf('tag:') === 0) {
-      var tagName = state.scope.slice(4);
-      var tagIdx = state.tags.findIndex(function (t) { return t.name === tagName; });
-      if (tagIdx >= state.tagLimit) state.tagLimit = tagIdx + 1;
-    }
-
-    window.LNReactUI.renderRegion($('smartNav'), navRow('all', tr('全部笔记'), icon('note'), st.notes == null ? state.total : st.notes) +
-      navRow('pinned', tr('置顶笔记'), icon('pin'), st.pinned || 0) +
-      navRow('uncategorized', tr('未分类'), icon('folder'), uncat) +
-      navRow('ai', tr('AI 写入'), icon('sparkles'), st.fromAi || 0));
-
-    var shownFolders = state.notebooks.slice(0, state.folderLimit);
-    window.LNReactUI.renderRegion($('folders'), (shownFolders.map(function (nb) {
-      var glyph = nb.pinned ? icon('pin') : icon(nb.icon === 'inbox' ? 'folder' : 'book');
-      return navRow('notebook:' + nb.id, nb.name, glyph, nb.count, '',
-        'data-kind="notebook" data-ref="' + esc(nb.id) + tr('" title="右击可置顶、改名或删除"'));
-    }).join('') || tr('<div class="empty" style="padding:10px 12px;text-align:left;font-size:11.5px">还没有笔记本</div>')) +
-      sidebarMore('folders', shownFolders.length, state.notebooks.length));
-
-    var shownTags = state.tags.slice(0, state.tagLimit);
-    window.LNReactUI.renderRegion($('tags'), (shownTags.map(function (t) {
-      var glyph = t.pinned
-        ? '<svg class="pinmark" aria-hidden="true" style="color:' + esc(t.color || '#b2a0c7') + '"><use href="#i-pin"/></svg>'
-        : '<span class="dot" style="background:' + esc(t.color || '#b2a0c7') + '"></span>';
-      return '<button class="navrow ' + (state.scope === 'tag:' + t.name ? 'active' : '') + '" data-scope="tag:' + esc(t.name) + '" ' +
-        'data-kind="tag" data-ref="' + esc(t.id) + tr('" title="右击可置顶、改名或删除">') +
-        glyph + '<span title="' + esc(t.name) + '">' + esc(clampChars(t.name, NAV_LABEL_CHARS)) +
-        '</span><span class="count">' + t.count + '</span></button>';
-    }).join('') || tr('<div class="empty" style="padding:10px 12px;text-align:left;font-size:11.5px">还没有标签，点 ＋ 新建一个</div>')) +
-      sidebarMore('tags', shownTags.length, state.tags.length));
-
-    var trashBtn = document.querySelector('[data-scope="trash"]');
-    if (trashBtn) trashBtn.classList.toggle('active', state.scope === 'trash');
-    $('trashCount').textContent = st.trash || 0;
-
-    $('searchNav').classList.toggle('active', state.searchActive && !settingsOpen());
-    $('notesNav').classList.toggle('active', !state.searchActive && ['all', 'pinned', 'uncategorized', 'trash'].indexOf(state.scope) >= 0 && !settingsOpen());
-    $('recentNav').classList.toggle('active', !state.searchActive && state.scope === 'recent' && !settingsOpen());
-    $('aiNav').classList.toggle('active', !state.searchActive && state.scope === 'ai' && !settingsOpen());
-
-    var opts = tr('<option value="">移动到…</option><option value="__none">未分类</option>') +
-      state.notebooks.map(function (nb) {
-        return '<option value="' + esc(nb.id) + '" title="' + esc(nb.name) + '">' +
-          esc(clampChars(nb.name, NAV_LABEL_CHARS)) + '</option>';
-      }).join('');
-    window.LNReactUI.renderRegion($('batchMove'), opts);
-  }
+  let { renderLibrary, bindSidebar } = createSidebar({
+    state, $, tr, fmt, icon, esc, clampChars, SIDEBAR_PAGE, LOAD_AHEAD, settingsOpen, window, document
+  });
 
   /* -------------------------------------------------------------- editor */
 
@@ -313,80 +234,14 @@ export function startWorkspace() {
     });
   }
 
+  let { renderNoteTags, closeTagPicker, bindNoteTags } = createNoteTags({
+    state, $, tr, esc, window, document, api, flushSave, renderList, loadMeta, toast
+  });
+
   let { renderEditor, renderPreview, applyMode, autosize, syncEditorScrollbar,
     queueEditorScrollbarSync, updateWordCount, bindDraftDownload, showDraftDownload } = createEditor({
     state, $, tr, icon, esc, md, scopeLabel, dateLabel, renderNoteTags, pluginEvent, currentPluginNote
   });
-
-  var savingNoteTags = false;
-
-  function closeTagPicker() {
-    $('noteTagPicker').classList.add('hidden');
-    $('addNoteTag').setAttribute('aria-expanded', 'false');
-  }
-
-  function renderNoteTags() {
-    var note = state.note;
-    if (!note) return;
-    var readOnly = !!note.deletedAt;
-    $('noteTagControl').classList.toggle('hidden', readOnly);
-    if (readOnly) closeTagPicker();
-    $('addNoteTag').disabled = savingNoteTags;
-    window.LNReactUI.renderRegion($('docTags'), (note.tags || []).map(function (name) {
-      return '<span class="tag"># ' + esc(name) + (readOnly ? '' :
-        '<button type="button" data-remove-note-tag="' + esc(name) + '" aria-label="' + esc(tr('移除标签') + ' ' + name) + '"' +
-        (savingNoteTags ? ' disabled' : '') + '>×</button>') + '</span>';
-    }).join(''));
-    renderTagOptions();
-  }
-
-  function renderTagOptions() {
-    var query = $('noteTagSearch').value.trim();
-    var selected = state.note && state.note.tags || [];
-    var names = state.tags.map(function (tag) { return tag.name; });
-    selected.forEach(function (name) { if (names.indexOf(name) < 0) names.push(name); });
-    var filtered = names.filter(function (name) { return name.toLowerCase().indexOf(query.toLowerCase()) >= 0; });
-    var exact = names.some(function (name) { return name.toLowerCase() === query.toLowerCase(); });
-    var options = filtered.map(function (name) {
-      var checked = selected.indexOf(name) >= 0;
-      return '<button type="button" data-toggle-note-tag="' + esc(name) + '" aria-pressed="' + checked + '"' +
-        (savingNoteTags ? ' disabled' : '') + '><span># ' + esc(name) + '</span><span aria-hidden="true">' + (checked ? '✓' : '+') + '</span></button>';
-    });
-    if (query && !exact) options.push('<button type="button" data-toggle-note-tag="' + esc(query) + '"' +
-      (savingNoteTags ? ' disabled' : '') + '>' + esc(tr('创建标签：') + query) + '</button>');
-    window.LNReactUI.renderRegion($('noteTagOptions'), options.join('') || '<span class="note-tag-hint">' + esc(tr('暂无标签，输入名称即可创建。')) + '</span>');
-  }
-
-  function toggleNoteTag(name) {
-    var note = state.note;
-    if (!note || note.deletedAt || savingNoteTags) return;
-    name = name.trim();
-    if (!name || name.length > 80) return;
-    var tags = (note.tags || []).slice();
-    var index = tags.indexOf(name);
-    if (index < 0) tags.push(name);
-    else tags.splice(index, 1);
-    savingNoteTags = true;
-    renderNoteTags();
-    // Flush pending text before changing metadata; never replace the editor DOM.
-    flushSave().then(function () {
-      return api('/notes/' + note.id, { method: 'PATCH', body: { tags: tags, expectedVersion: note.version } });
-    }).then(function (updated) {
-      if (state.note && state.note.id === note.id && state.note.version < updated.version) {
-        state.note.tags = updated.tags;
-        state.note.updatedAt = updated.updatedAt;
-        state.note.version = updated.version;
-      }
-      var row = state.notes.find(function (item) { return item.id === note.id; });
-      if (row) row.tags = updated.tags;
-      $('noteTagSearch').value = '';
-      renderList();
-      return loadMeta();
-    }).catch(function (err) { toast(err.message); }).then(function () {
-      savingNoteTags = false;
-      renderNoteTags();
-    });
-  }
 
   /* ---------------------------------------------------------------- save */
 
@@ -693,29 +548,6 @@ export function startWorkspace() {
     return list.filter(function (x) { return x.id === id; })[0];
   }
 
-  function openNotebookMenu(id, x, y) {
-    var nb = findBy(state.notebooks, id);
-    if (!nb) return;
-    showCtxMenu(nb.name + ' · ' + nb.count + tr(' 篇'), [
-      { label: nb.pinned ? tr('取消置顶') : tr('置顶'), icon: 'pin', action: function () { toggleNotebookPin(nb); } },
-      { label: tr('修改名称'), icon: 'pencil', action: function () { renameNotebook(nb); } },
-      { sep: true },
-      { label: tr('删除'), icon: 'trash', danger: true, action: function () { deleteNotebook(nb); } },
-      pluginMenuAction('notebook', nb, x, y)
-    ], x, y);
-  }
-
-  function openTagMenu(id, x, y) {
-    var t = findBy(state.tags, id);
-    if (!t) return;
-    showCtxMenu('# ' + t.name + ' · ' + t.count + tr(' 篇'), [
-      { label: t.pinned ? tr('取消置顶') : tr('置顶'), icon: 'pin', action: function () { toggleTagPin(t); } },
-      { label: tr('修改名称'), icon: 'pencil', action: function () { renameTag(t); } },
-      { sep: true },
-      { label: tr('删除'), icon: 'trash', danger: true, action: function () { deleteTag(t); } }
-    ], x, y);
-  }
-
   function openNoteMenu(id, x, y) {
     var n = findBy(state.notes, id);
     if (!n) return;
@@ -756,142 +588,15 @@ export function startWorkspace() {
     return refreshAll({ keepSelection: true });
   }
 
-  function createNotebook() {
-    openForm({
-      title: tr('新建笔记本'), label: tr('笔记本名称'), placeholder: tr('例如：产品设计'), confirmText: tr('创建'),
-      onSubmit: function (name) {
-        if (state.notebooks.some(function (x) { return x.name.toLowerCase() === name.toLowerCase(); })) {
-          return Promise.reject(new Error(tr('已存在同名笔记本')));
-        }
-        return api('/notebooks', { method: 'POST', body: { name: name } }).then(function (nb) {
-          closeForm();
-          state.scope = 'notebook:' + nb.id;
-          state.query = ''; $('search').value = '';
-          return metaChanged(tr('已创建「') + nb.name + tr('」'));
-        });
-      }
-    });
-  }
-
-  function createTag() {
-    openForm({
-      title: tr('新增标签'), label: tr('标签名称'), placeholder: tr('例如：架构'), confirmText: tr('创建'),
-      hint: tr('标签可以用来给笔记归类；AI 写入时带上同名标签，也会自动归到这一类。'),
-      onSubmit: function (name) {
-        if (state.tags.some(function (x) { return x.name.toLowerCase() === name.toLowerCase(); })) {
-          return Promise.reject(new Error(tr('已存在同名标签')));
-        }
-        return api('/tags', { method: 'POST', body: { name: name } }).then(function (tag) {
-          closeForm();
-          state.scope = 'tag:' + tag.name;
-          state.query = ''; $('search').value = '';
-          return metaChanged(tr('已新增标签「') + tag.name + tr('」'));
-        });
-      }
-    });
-  }
-
-  function toggleNotebookPin(nb) {
-    closeCtxMenu();
-    return api('/notebooks/' + encodeURIComponent(nb.id), { method: 'PATCH', body: { pinned: !nb.pinned } })
-      .then(function () { return metaChanged(nb.pinned ? tr('已取消置顶') : tr('已置顶「') + nb.name + tr('」')); })
-      .catch(function (err) { toast(err.message); });
-  }
-
-  function renameNotebook(nb) {
-    closeCtxMenu();
-    openForm({
-      title: tr('修改笔记本名称'), label: tr('新名称'), value: nb.name, confirmText: tr('保存'),
-      onSubmit: function (name) {
-        return api('/notebooks/' + encodeURIComponent(nb.id), { method: 'PATCH', body: { name: name } })
-          .then(function (updated) { closeForm(); return metaChanged(tr('已重命名为「') + updated.name + tr('」')); });
-      }
-    });
-  }
-
-  function deleteNotebook(nb) {
-    closeCtxMenu();
-    openForm({
-      title: tr('删除笔记本'), mode: 'confirm', danger: true, confirmText: tr('删除'),
-      hint: tr('将删除「') + nb.name + tr('」。其中的 ') + nb.count + tr(' 篇笔记不会丢失，会变为「未分类」。'),
-      onSubmit: function () {
-        return api('/notebooks/' + encodeURIComponent(nb.id), { method: 'DELETE' }).then(function () {
-          closeForm();
-          if (state.scope === 'notebook:' + nb.id) state.scope = 'all';
-          return metaChanged(tr('已删除笔记本「') + nb.name + tr('」'));
-        });
-      }
-    });
-  }
-
-  function toggleTagPin(t) {
-    closeCtxMenu();
-    return api('/tags/' + encodeURIComponent(t.id), { method: 'PATCH', body: { pinned: !t.pinned } })
-      .then(function () { return metaChanged(t.pinned ? tr('已取消置顶') : tr('已置顶 #') + t.name); })
-      .catch(function (err) { toast(err.message); });
-  }
-
-  function renameTag(t) {
-    closeCtxMenu();
-    openForm({
-      title: tr('修改标签名称'), label: tr('新名称'), value: t.name, confirmText: tr('保存'),
-      hint: tr('改名后，使用这个标签的笔记会继续保留关联。'),
-      onSubmit: function (name) {
-        return api('/tags/' + encodeURIComponent(t.id), { method: 'PATCH', body: { name: name } })
-          .then(function (updated) {
-            closeForm();
-            if (state.scope === 'tag:' + t.name) state.scope = 'tag:' + updated.name;
-            return metaChanged(tr('已重命名为 #') + updated.name);
-          });
-      }
-    });
-  }
-
-  function deleteTag(t) {
-    closeCtxMenu();
-    openForm({
-      title: tr('删除标签'), mode: 'confirm', danger: true, confirmText: tr('删除'),
-      hint: tr('「') + t.name + tr('」会从 ') + t.count + tr(' 篇笔记上移除，笔记本身不会删除。'),
-      onSubmit: function () {
-        return api('/tags/' + encodeURIComponent(t.id), { method: 'DELETE' }).then(function () {
-          closeForm();
-          if (state.scope === 'tag:' + t.name) state.scope = 'all';
-          return metaChanged(tr('已删除标签「') + t.name + tr('」'));
-        });
-      }
-    });
-  }
+  const { openNotebookMenu, openTagMenu, bindLibraryActions } = createLibraryActions({
+    state, $, tr, api, toast, metaChanged, openForm, closeForm, closeCtxMenu, findBy, showCtxMenu, pluginMenuAction
+  });
 
   /* ------------------------------------------------------------ listeners */
 
   function bind() {
     bindDraftDownload();
-    $('addNoteTag').addEventListener('click', function () {
-      var open = $('noteTagPicker').classList.contains('hidden');
-      $('noteTagPicker').classList.toggle('hidden', !open);
-      $('addNoteTag').setAttribute('aria-expanded', String(open));
-      if (open) { $('noteTagSearch').value = ''; renderTagOptions(); $('noteTagSearch').focus(); }
-    });
-    $('noteTagSearch').addEventListener('input', renderTagOptions);
-    $('noteTagSearch').addEventListener('keydown', function (event) {
-      if (event.key === 'Enter' && !event.isComposing) {
-        event.preventDefault();
-        var name = event.target.value.trim();
-        var existing = state.tags.find(function (tag) { return tag.name.toLowerCase() === name.toLowerCase(); });
-        if (name) toggleNoteTag(existing ? existing.name : name);
-      }
-    });
-    $('noteTagOptions').addEventListener('click', function (event) {
-      var button = event.target.closest('[data-toggle-note-tag]');
-      if (button) toggleNoteTag(button.dataset.toggleNoteTag);
-    });
-    $('docTags').addEventListener('click', function (event) {
-      var button = event.target.closest('[data-remove-note-tag]');
-      if (button) toggleNoteTag(button.dataset.removeNoteTag);
-    });
-    document.addEventListener('click', function (event) {
-      if (!event.target.closest('#noteTagControl')) closeTagPicker();
-    });
+    bindNoteTags();
 
     // 右键菜单：点别处、滚动、改窗口大小都收起
     document.addEventListener('click', function (e) {
@@ -981,19 +686,7 @@ export function startWorkspace() {
       syncEditorScrollbar();
     });
 
-    // 侧栏分类/标签同样按批展开。
-    var library = document.querySelector('.library');
-    if (library) {
-      library.addEventListener('scroll', function () {
-        if (library.scrollTop + library.clientHeight < library.scrollHeight - LOAD_AHEAD) return;
-        if (state.folderLimit < state.notebooks.length) growSidebar('folders');
-        else if (state.tagLimit < state.tags.length) growSidebar('tags');
-      }, { passive: true });
-      library.addEventListener('click', function (e) {
-        var btn = e.target.closest('[data-sidebar-more]');
-        if (btn) growSidebar(btn.dataset.sidebarMore);
-      });
-    }
+    bindSidebar();
 
     $('newNote').addEventListener('click', newNote);
     $('emptyNew').addEventListener('click', newNote);
@@ -1089,8 +782,7 @@ export function startWorkspace() {
 
     bindBatchActions();
 
-    $('newFolder').addEventListener('click', createNotebook);
-    $('newTag').addEventListener('click', createTag);
+    bindLibraryActions();
 
     $('toggleLibrary').addEventListener('click', function () {
       $('workspace').classList.remove('focus');

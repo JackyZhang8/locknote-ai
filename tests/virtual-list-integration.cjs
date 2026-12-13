@@ -76,6 +76,30 @@ test('workspace preferences, selection and pending pages belong to one instance'
   assert.equal(refresh.finish(), false);
   assert.equal(first.loading, false);
 });
+test('sidebar expands to the selected tag and keeps scroll position when growing', async () => {
+  const { createSidebar } = await import('../frontend/src/workspace/sidebar.js');
+  const { createWorkspaceState } = await import('../frontend/src/workspace/state.js');
+  const state = createWorkspaceState(2);
+  state.tags = Array.from({ length: 8 }, (_, id) => ({ id, name: 'tag' + id, count: 1 }));
+  state.scope = 'tag:4';
+  const listeners = {};
+  const library = { scrollTop: 80, addEventListener(name, callback) { listeners[name] = callback; } };
+  const tags = {};
+  const sidebar = createSidebar({
+    state, SIDEBAR_PAGE: 2, $: id => id === 'tags' ? tags : { classList: { toggle() {} } },
+    tr: String, esc: String, fmt: String, icon: String, clampChars: String, settingsOpen: () => false,
+    document: { querySelector: selector => selector === '.library' ? library : null },
+    window: { LNReactUI: { renderRegion(node, html) { node.html = html; library.scrollTop = 0; } } }
+  });
+  sidebar.bindSidebar();
+  sidebar.renderLibrary();
+  assert.match(tags.html, /navrow active[^>]+data-scope="tag:tag4"/);
+  assert.equal(state.tagLimit, 5);
+  library.scrollTop = 80;
+  listeners.click({ target: { closest: () => ({ dataset: { sidebarMore: 'tags' } }) } });
+  assert.equal(state.tagLimit, 7);
+  assert.equal(library.scrollTop, 80);
+});
 test('superseded searches abort without resetting the next loading state', async () => {
   const pending = [];
   const {app} = appHarness((url, {signal}) => new Promise((resolve, reject) => {
