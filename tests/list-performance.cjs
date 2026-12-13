@@ -2,6 +2,24 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {createModel, createQueue} = require('./runtime-helper.cjs');
 
+test('100k notes keep 2000 random jumps bounded and keyboard targets visible', context => {
+  const notes = Array.from({length:100000}, (_, id) => ({id, pinned:id % 31 === 0}));
+  const start = performance.now();
+  const model = createModel(notes);
+  const built = performance.now();
+  let maxRows = 0;
+  for (let step = 0; step < 2000; step++) {
+    const index = step * 7919 % notes.length;
+    const top = model.noteTop(index);
+    const view = model.window(top, 900);
+    const target = view.items.find(item => item.top === top);
+    assert.equal(target?.note, model.notes[index]);
+    assert.equal(view.before + view.after + view.items.reduce((sum, item) => sum + item.height, 0), model.total);
+    maxRows = Math.max(maxRows, view.items.length);
+  }
+  assert.ok(maxRows <= 15);
+  context.diagnostic(`100k build ${(built-start).toFixed(1)} ms; 2000 jumps ${(performance.now()-built).toFixed(1)} ms; peak rows ${maxRows}`);
+});
 test('30000 notes keep the rendered window bounded at top, middle and end', () => {
   const model = createModel(Array.from({length:30000},(_,i)=>({id:String(i),pinned:i<2})));
   for (const top of [0,2000000,model.total-600]) {

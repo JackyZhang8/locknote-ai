@@ -22,6 +22,21 @@ test('history cache enforces both weight and entry limits in access order', () =
   assert.equal(cache.get('d'), 'd')
   assert.equal(comparisonWeight(compare('x'.repeat(10000), 'y'.repeat(10000))) >= 40000, true)
 })
+test('large history comparisons bypass caching without evicting smaller results', () => {
+  const cache = new HistoryCache<ReturnType<typeof compare>>(3, 12 << 20, comparisonWeight)
+  const small = compare('original', 'changed')
+  cache.set('small', small)
+  const lines = Array.from({ length: 100000 }, (_, index) => `行 ${index}`)
+  const before = lines.join('\n')
+  lines[50000] = 'changed'
+  const large = compare(before, lines.join('\n'))
+  assert.equal(large.rows.length, lines.length)
+  assert.deepEqual(large.changes, [50000])
+  cache.set('large', large)
+  assert.equal(cache.get('large'), undefined)
+  assert.equal(cache.get('small'), small)
+  assert.equal(foldRows(large.rows).length < 20, true)
+})
 test('aligned panes share offsets after wrapping and map exact row boundaries',()=>{
  const offsets=offsetsFor([1,2,3],new Map([[2,120]]));assert.deepEqual(offsets,[0,28,148,176]);assert.equal(rowAt(offsets,28),1);assert.equal(rowAt(offsets,147),1);assert.equal(rowAt(offsets,148),2)
  const many=offsetsFor(Array.from({length:100000},(_,i)=>i),new Map());assert.equal(rowAt(many,280000),10000)
