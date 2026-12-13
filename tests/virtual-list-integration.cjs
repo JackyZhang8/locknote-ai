@@ -1047,3 +1047,38 @@ test('autosave refuses unversioned writes and inconsistent acknowledgements with
   element('docBody').value = 'draft';
   await assert.rejects(app.flushSave(), /服务器响应格式无效/);
 });
+test('restart after a late save recovers the newer edit against the committed version', async () => {
+  let finish;
+  const {app, element, window} = appHarness(() => new Promise(resolve => { finish = resolve; }), {
+    setTimeout:() => 1, clearTimeout() {}
+  });
+  window.localStorage = draftStorage();
+  app.state.system = {dbPath:'db'};
+  app.state.note = {id:'n', title:'Title', content:'old', version:7};
+  element('docTitle').value = 'Title';
+  element('docBody').value = 'first';
+  const saving = app.flushSave();
+  element('docBody').value = 'second';
+  app.scheduleSave();
+  finish({ok:true, json:async () => ({id:'n', title:'Title', content:'first', version:8})});
+  await saving;
+  const {app:restarted} = await draftHarness(window.localStorage, async (_, {body}) => {
+    assert.equal(body.expectedVersion, 8);
+    return {...body, id:'n', version:9};
+  });
+  restarted.state.system = app.state.system;
+  const [draft] = restarted.recoveryDrafts();
+  assert.equal(draft.content, 'second');
+  await restarted.recoverDraft(draft, 'restore');
+  assert.equal(window.localStorage.length, 0);
+});
+test('normalized no-op title saves accept an unchanged revision', async () => {
+  const saved = {id:'n', title:'Title', content:'text', version:7};
+  const {app, element} = appHarness(async () => ({ok:true, json:async () => ({...saved})}));
+  app.state.note = saved;
+  element('docTitle').value = ' Title ';
+  element('docBody').value = 'text';
+  await app.flushSave();
+  assert.equal(element('docTitle').value, 'Title');
+  assert.equal(app.state.savePhase, 'clean');
+});

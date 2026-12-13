@@ -111,3 +111,29 @@ test('degraded startup connects once and queues reconciliation only after bindin
   lifecycle.ready(true); lifecycle.ready(true);
   assert.deepEqual(calls, ['connect', {type:'library.changed', reconcile:true}]);
 });
+test('a failed close save can retry and a disposed window never acknowledges late cleanup', async () => {
+  const {createLifecycle} = await import('../frontend/src/workspace/lifecycle.js');
+  const {createWriteCoordinator} = await import('../frontend/src/workspace/write-coordinator.js');
+  for (const exit of [false, true]) {
+    const window = new EventTarget(), writes = {}, calls = [];
+    let close, finish, attempts = 0;
+    window.runtime = {EventsOn(_, callback) { close = callback; }, EventsEmit:name => calls.push(name)};
+    const hasUnsaved = () => attempts < 2;
+    const {savedThen} = createWriteCoordinator({writes, hasUnsaved, tr:String, toast:msg => calls.push(msg),
+      performSave:async () => { if (++attempts === 1) throw Error('disk full'); }});
+    const cleanup = new Promise(resolve => { finish = resolve; });
+    let started;
+    const cleaning = new Promise(resolve => { started = resolve; });
+    const lifecycle = createLifecycle({window, writes, savedThen, hasUnsaved, bind() {}, refreshLanguage() {},
+      disconnectEvents() {}, pluginEvent() {}, discardSessionDraft() { started(); return cleanup; }});
+    lifecycle.start();
+    await close();
+    assert.deepEqual(calls, ['disk full']);
+    const retry = close();
+    await cleaning;
+    if (exit) window.dispatchEvent(new Event('pagehide'));
+    finish();
+    await retry;
+    assert.deepEqual(calls, exit ? ['disk full'] : ['disk full','locknote:close-ready']);
+  }
+});
