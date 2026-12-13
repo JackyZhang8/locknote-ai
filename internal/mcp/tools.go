@@ -234,25 +234,14 @@ func storageFailure(format string, err error) ToolResult {
 }
 
 func (s *Server) handleSaveNote(tc *Context, args map[string]any) ToolResult {
-	content := firstNonEmpty(argString(args, "content"), argString(args, "markdown"), argString(args, "body"), argString(args, "text"))
-	if strings.TrimSpace(content) == "" {
+	in := saveInput(args, store.NoteInput{Source: "mcp", Author: tc.Client, IfExists: defaultIfExists(argString(args, "if_exists"))})
+	if in.Content == "" {
 		return errorResult("content 不能为空：请把要保存的 Markdown 正文放进 content 字段。")
 	}
-	pinned, hasPinned := argBool(args, "pinned")
-	in := store.NoteInput{
-		Title:      argString(args, "title"),
-		Content:    content,
-		Notebook:   s.defaultNotebookForAI(tc, argString(args, "notebook")),
-		Tags:       argStrings(args, "tags"),
-		Source:     "mcp",
-		Author:     tc.Client,
-		ExternalID: argString(args, "external_id"),
-		IfExists:   defaultIfExists(argString(args, "if_exists")),
-	}
-	if hasPinned {
+	in.Notebook = s.defaultNotebookForAI(tc, in.Notebook)
+	if pinned, ok := argBool(args, "pinned"); ok {
 		in.Pinned = &pinned
 	}
-
 	note, created, err := tc.notes().UpsertNote(in)
 	if err != nil {
 		return storageFailure("保存失败：%v", err)
@@ -334,28 +323,13 @@ func (s *Server) handleSaveNotes(tc *Context, args map[string]any) ToolResult {
 			lines = append(lines, fmt.Sprintf("%d. 跳过：条目格式不正确", i+1))
 			continue
 		}
-		content := firstNonEmpty(argString(m, "content"), argString(m, "markdown"), argString(m, "body"))
-		if strings.TrimSpace(content) == "" {
+		input := saveInput(m, store.NoteInput{Notebook: defaultNotebook, Tags: commonTags, Source: "mcp", Author: tc.Client, IfExists: ifExists})
+		if input.Content == "" {
 			failed++
 			lines = append(lines, fmt.Sprintf("%d. 跳过：content 为空", i+1))
 			continue
 		}
-		nb := argString(m, "notebook")
-		if nb == "" {
-			nb = defaultNotebook
-		}
-		tags := append(append([]string{}, commonTags...), argStrings(m, "tags")...)
-
-		n, created, err := tc.notes().UpsertNote(store.NoteInput{
-			Title:      argString(m, "title"),
-			Content:    content,
-			Notebook:   nb,
-			Tags:       tags,
-			Source:     "mcp",
-			Author:     tc.Client,
-			ExternalID: argString(m, "external_id"),
-			IfExists:   ifExists,
-		})
+		n, created, err := tc.notes().UpsertNote(input)
 		if err != nil {
 			failed++
 			lines = append(lines, fmt.Sprintf("%d. 失败：%v", i+1, err))
@@ -436,35 +410,10 @@ func (s *Server) handleUpdateNote(tc *Context, args map[string]any) ToolResult {
 		}
 		id = note.ID
 	}
-	patch := store.NotePatch{Source: "mcp"}
-	if raw, supplied := args["expected_version"]; supplied {
-		value, ok := raw.(float64)
-		version := int(value)
-		if !ok || version < 1 || float64(version) != value {
-			return errorResult("expected_version 必须是正整数")
-		}
-		patch.ExpectedVersion = &version
+	patch, err := updatePatch(args)
+	if err != nil {
+		return errorResult("%v", err)
 	}
-	if v, ok := args["title"]; ok && v != nil {
-		t := argString(args, "title")
-		patch.Title = &t
-	}
-	if v, ok := args["content"]; ok && v != nil {
-		c := argString(args, "content")
-		patch.Content = &c
-	}
-	if v, ok := args["notebook"]; ok && v != nil {
-		nb := argString(args, "notebook")
-		patch.Notebook = &nb
-	}
-	if v, ok := args["tags"]; ok && v != nil {
-		tags := argStrings(args, "tags")
-		patch.Tags = &tags
-	}
-	if p, ok := argBool(args, "pinned"); ok {
-		patch.Pinned = &p
-	}
-
 	note, err := tc.notes().UpdateNote(id, patch)
 	if err != nil {
 		if err == store.ErrVersionConflict && patch.ExpectedVersion != nil {
@@ -590,14 +539,8 @@ func (s *Server) handleListNotes(tc *Context, args map[string]any) ToolResult {
 		Limit:  clamp(argInt(args, "limit", 20), 1, 100),
 		Offset: argInt(args, "offset", 0),
 	}
-	if nbName := argString(args, "notebook"); nbName != "" {
-		nb, err := tc.Store.GetNotebookByName(nbName)
-		if err != nil {
-			names, _ := tc.Store.ListNotebooks()
-			return errorResult("找不到笔记本「%s」。现有笔记本：%s", nbName, notebookNames(names))
-		}
-		f.Scope = "notebook"
-		f.NotebookID = nb.ID
+	if err := applyNotebookFilter(tc.Store, &f, argString(args, "notebook")); err != nil {
+		return errorResult("%v", err)
 	}
 	if f.Scope == "" {
 		f.Scope = "all"
@@ -627,11 +570,8 @@ func (s *Server) handleSearchNotes(tc *Context, args map[string]any) ToolResult 
 		Sort:  "updated",
 		Limit: clamp(argInt(args, "limit", 10), 1, 50),
 	}
-	if nbName := argString(args, "notebook"); nbName != "" {
-		if nb, err := tc.Store.GetNotebookByName(nbName); err == nil {
-			f.Scope = "notebook"
-			f.NotebookID = nb.ID
-		}
+	if err := applyNotebookFilter(tc.Store, &f, argString(args, "notebook")); err != nil {
+		return errorResult("%v", err)
 	}
 	notes, total, err := tc.Store.ListNotesContext(tc.Ctx, f)
 	if err != nil {
@@ -858,24 +798,6 @@ func notebookNames(nbs []store.Notebook) string {
 	}
 	sort.Strings(names)
 	return strings.Join(names, "、")
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return v
-		}
-	}
-	return ""
-}
-
-func defaultIfExists(v string) string {
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "replace", "skip", "append":
-		return strings.ToLower(strings.TrimSpace(v))
-	default:
-		return "append"
-	}
 }
 
 func orDash(s string) string {

@@ -494,6 +494,28 @@ func TestListNotesToolFiltersByTag(t *testing.T) {
 	}
 }
 
+func TestNotebookFilterNeverFallsBackToGlobalSearch(t *testing.T) {
+	server, st := newTestServer(t)
+	if _, err := st.CreateNote(store.NoteInput{Title: "outside-scope", Content: "scoped-search", Notebook: "other"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"list_notes", "search_notes"} {
+		result := callToolResult(t, server, &SessionInfo{}, name, map[string]any{"query": "scoped-search", "notebook": "absent"})
+		if !result.IsError || strings.Contains(toolText(result), "outside-scope") {
+			t.Fatal(name, result)
+		}
+	}
+}
+
+func TestSaveArgumentsPreserveBatchDefaults(t *testing.T) {
+	defaults := store.NoteInput{Source: "mcp", Author: "client", Notebook: "default", Tags: []string{"common"}, IfExists: "skip"}
+	first := saveInput(map[string]any{"markdown": "  body ", "notebook": "one", "tags": []any{"item"}}, defaults)
+	second := saveInput(map[string]any{"body": "other"}, defaults)
+	if first.Content != "  body " || first.Notebook != "one" || strings.Join(first.Tags, ",") != "common,item" || second.Notebook != "default" || len(second.Tags) != 1 || second.IfExists != "skip" || second.Author != "client" {
+		t.Fatal(first, second)
+	}
+}
+
 func TestGetAndSearchTools(t *testing.T) {
 	s, _ := newTestServer(t)
 	sess := &SessionInfo{}
