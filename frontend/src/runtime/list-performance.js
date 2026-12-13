@@ -2,36 +2,44 @@
 (function (root) {
   'use strict';
   function createModel(notes) {
-    var pinned = [], others = [], items = [], positions = [], total = 0;
-    notes.forEach(function (note) { (note.pinned ? pinned : others).push(note); });
-    function add(item, height) {
-      item.top = total; item.height = height; total += height; items.push(item);
+    const rowHeight = 146, headerHeight = 32, overscan = rowHeight * 3;
+    const ordered = new Array(notes.length);
+    let pinned = 0;
+    for (const note of notes) if (note.pinned) pinned++;
+    let first = 0, second = pinned;
+    for (const note of notes) ordered[note.pinned ? first++ : second++] = note;
+    const groups = [];
+    let total = 0;
+    function group(start, count, name) {
+      if (!count) return;
+      groups.push({ start, count, name, top: total });
+      total += headerHeight + count * rowHeight;
     }
-    function group(list, name) {
-      if (!list.length) return;
-      add({ kind: 'group', name: name, count: list.length }, 32);
-      list.forEach(function (note) {
-        positions.push(total);
-        add({ kind: 'note', note: note }, 146);
-      });
-    }
-    group(pinned, 'pinned'); group(others, pinned.length ? 'others' : 'notes');
+    group(0, pinned, 'pinned');
+    group(pinned, notes.length - pinned, pinned ? 'others' : 'notes');
     return {
-      notes: pinned.concat(others), total: total,
-      noteTop: function (index) { return positions[index]; },
+      notes: ordered, total: total,
+      noteTop: function (index) {
+        if (index < 0 || index >= ordered.length) return undefined;
+        return index * rowHeight + headerHeight * (pinned && index >= pinned ? 2 : 1);
+      },
       window: function (top, height) {
-        var low = Math.max(0, top - 438), high = top + height + 438;
-        var left = 0, right = items.length;
-        while (left < right) {
-          var mid = (left + right) >>> 1;
-          if (items[mid].top + items[mid].height <= low) left = mid + 1;
-          else right = mid;
+        const low = Math.max(0, top - overscan), high = top + height + overscan;
+        const items = [];
+        for (const group of groups) {
+          const base = group.top + headerHeight;
+          if (base > low && group.top < high) {
+            items.push({ kind: 'group', name: group.name, count: group.count, top: group.top, height: headerHeight });
+          }
+          const start = Math.max(0, Math.floor((low - base) / rowHeight));
+          const end = Math.min(group.count, Math.ceil((high - base) / rowHeight));
+          for (let index = start; index < end; index++) {
+            items.push({ kind: 'note', note: ordered[group.start + index], top: base + index * rowHeight, height: rowHeight });
+          }
         }
-        var start = left, end = start;
-        while (end < items.length && items[end].top < high) end++;
-        var before = start < items.length ? items[start].top : total;
-        var bottom = end > start ? items[end-1].top + items[end-1].height : before;
-        return { items: items.slice(start,end), before: before, after: total-bottom };
+        const before = items.length ? items[0].top : total;
+        const last = items[items.length - 1];
+        return { items, before, after: last ? total - last.top - last.height : 0 };
       }
     };
   }

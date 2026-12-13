@@ -12,6 +12,31 @@ test('30000 notes keep the rendered window bounded at top, middle and end', () =
   assert.equal(model.window(0,600).items[0].kind,'group');
   assert.equal(model.window(model.total-600,600).items.at(-1).note.id,'29999');
 });
+test('virtual windows preserve group boundaries and exact spacer heights', () => {
+  for (const pinned of [0, 1, 7, 24]) {
+    const notes = Array.from({length:24}, (_, index) => ({id:index, pinned:index < pinned})).reverse();
+    const model = createModel(notes);
+    const reference = [];
+    let total = 0;
+    for (const group of [true, false]) {
+      const members = notes.filter(note => note.pinned === group);
+      if (!members.length) continue;
+      reference.push({top:total, height:32, id:group ? 'pinned' : pinned ? 'others' : 'notes'});
+      total += 32;
+      for (const note of members) {
+        reference.push({top:total, height:146, id:note.id});
+        total += 146;
+      }
+    }
+    for (const top of [0, 438, 470, 616, 1492, total-1, total+500]) {
+      const expected = reference.filter(row => row.top+row.height > top-438 && row.top < top+438+300);
+      const view = model.window(top, 300);
+      assert.deepEqual(Array.from(view.items, item => ({top:item.top, height:item.height, id:item.note?.id ?? item.name})), expected);
+      assert.equal(view.before, expected[0]?.top ?? total);
+      assert.equal(view.before + view.after + expected.reduce((sum, item) => sum + item.height, 0), total);
+    }
+  }
+});
 test('keyboard positions account for both pinned and normal group headers', () => {
   const model = createModel([{id:'a',pinned:true},{id:'b',pinned:false}]);
   assert.equal(model.noteTop(0),32);
