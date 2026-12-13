@@ -1013,3 +1013,20 @@ test('recovery keeps the draft until the server confirms the exact write', async
   await app.recoverDraft(draft, 'restore');
   assert.equal(storage.length, 0);
 });
+test('draft cleanup only reclaims bounded batches of expired confirmed duplicates', async () => {
+  const storage = draftStorage();
+  const {app} = await draftHarness(storage);
+  app.state.system = {dbPath:'db'};
+  const saved = {id:'n', title:'Title', content:'confirmed', version:5};
+  const old = {noteId:'n', baseVersion:4, title:saved.title, content:saved.content, updatedAt:Date.now()-31*86400000};
+  const put = (session, change) => storage.setItem(`locknote.draft.v1:db:${session}:n`, JSON.stringify({...old, ...change}));
+  for (let index = 0; index < 35; index++) put(index, {});
+  put('new', {updatedAt:Date.now()}); put('different', {content:'only copy'});
+  put('future', {baseVersion:6}); put('plugin', {plugin:true}); put('unknown', {updatedAt:null});
+  storage.setItem('locknote.draft.v1:other:old:n', JSON.stringify(old));
+  app.clearSavedDraft(saved, saved.title, saved.content, saved);
+  assert.equal(storage.length, 9);
+  app.clearSavedDraft(saved, saved.title, saved.content, saved);
+  assert.equal(storage.length, 6);
+  assert.ok(app.recoveryDrafts().some(draft => draft.content === 'only copy'));
+});

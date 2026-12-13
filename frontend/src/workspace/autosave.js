@@ -101,7 +101,7 @@ export function createAutosave({
         return remote;
       })
       .then(function (updated) {
-        clearSavedDraft(n, title, content);
+        clearSavedDraft(n, title, content, updated);
         if (writes.pluginSource === pluginEdit) writes.pluginSource = null;
         if (!state.note || state.note.id !== n.id || state.note.version > updated.version) return;
         showDraftDownload(false);

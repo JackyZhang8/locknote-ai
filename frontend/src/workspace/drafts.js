@@ -26,12 +26,33 @@ export function createDrafts({
       }));
     } catch (err) { warnDraftStorage(); }
   }
-  function clearSavedDraft(note, title, content) {
+  function reclaimDuplicates(saved) {
+    const storage = window.localStorage;
+    const cutoff = Date.now() - 30 * 86400000;
+    const candidates = [];
+    for (let index = 0; index < storage.length && candidates.length < 32; index++) {
+      const key = storage.key(index);
+      if (!key || !belongsToLibrary(key, saved.id)) continue;
+      const raw = storage.getItem(key);
+      let draft;
+      try { draft = JSON.parse(raw); } catch { continue; }
+      if (draft?.noteId !== saved.id || draft.plugin || draft.title !== saved.title || draft.content !== saved.content ||
+          !Number.isSafeInteger(draft.baseVersion) || draft.baseVersion < 1 || draft.baseVersion >= saved.version ||
+          !Number.isSafeInteger(draft.updatedAt) || draft.updatedAt <= 0 || draft.updatedAt > cutoff) continue;
+      candidates.push({key, raw});
+    }
+    for (const {key, raw} of candidates) {
+      if (storage.getItem(key) === raw) storage.removeItem(key);
+    }
+  }
+  function clearSavedDraft(note, title, content, saved = null) {
     if (!draftPrefix()) return;
     try {
       var key = draftKey(note);
       var draft = JSON.parse(window.localStorage.getItem(key) || 'null');
       if (draft && draft.title === title && draft.content === content) window.localStorage.removeItem(key);
+      if (saved && saved.id === note.id && !saved.deletedAt && saved.content === content &&
+          Number.isSafeInteger(saved.version)) reclaimDuplicates(saved);
     } catch (err) { warnDraftStorage(); }
   }
   function belongsToLibrary(key, noteId) {
