@@ -114,6 +114,8 @@ func Open(path string) (*Store, error) {
 	dsn := location +
 		"?_txlock=immediate&_pragma=busy_timeout(5000)" +
 		"&_pragma=journal_mode(WAL)" +
+		"&_pragma=wal_autocheckpoint(1000)" +
+		"&_pragma=journal_size_limit(16777216)" +
 		"&_pragma=foreign_keys(1)" +
 		"&_pragma=synchronous(NORMAL)"
 

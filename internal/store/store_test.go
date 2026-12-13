@@ -10,6 +10,20 @@ import (
 	"testing"
 )
 
+func TestWALPolicySurvivesConnectionReplacement(t *testing.T) {
+	st := newTestStore(t)
+	for round := range 2 {
+		for pragma, want := range map[string]int{"wal_autocheckpoint": 1000, "journal_size_limit": 16 << 20} {
+			var value int
+			if err := st.db.QueryRow("PRAGMA " + pragma).Scan(&value); err != nil || value != want {
+				t.Fatalf("round=%d %s=%d want=%d err=%v", round, pragma, value, want, err)
+			}
+		}
+		st.db.SetMaxIdleConns(0)
+		st.db.SetMaxIdleConns(1)
+	}
+}
+
 func TestOpenDoesNotRecreateLostHistoryTable(t *testing.T) {
 	st := newTestStore(t)
 	if _, err := st.db.Exec("DROP TABLE note_revisions"); err != nil {
