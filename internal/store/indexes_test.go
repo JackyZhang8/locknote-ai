@@ -34,6 +34,44 @@ func newCleanV3Store(t *testing.T) *Store {
 	return st
 }
 
+func TestListExcerptCacheTracksWritesAndFallsBackForLegacyNotes(t *testing.T) {
+	st := newCleanV3Store(t)
+	note, err := st.CreateNote(NoteInput{Content: "# Searchable\n\n" + strings.Repeat("正文", 1000)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(expected *Note, cached bool) {
+		t.Helper()
+		var count int
+		if err := st.db.QueryRow(`SELECT count(*) FROM note_excerpts WHERE note_id=?`, note.ID).Scan(&count); err != nil || (count == 1) != cached {
+			t.Fatal(count, err)
+		}
+		for _, body := range []bool{false, true} {
+			notes, total, err := st.ListNotes(ListFilter{Query: "Searchable", WithBody: body})
+			if err != nil || total != 1 || len(notes) != 1 {
+				t.Fatal(total, err)
+			}
+			if notes[0].Excerpt != expected.Excerpt || (!body && notes[0].Content != "") || (body && notes[0].Content != expected.Content) {
+				t.Fatal("wrong projection", notes[0].Excerpt)
+			}
+		}
+	}
+	check(note, true)
+	updated, err := st.AppendToNote(note.ID, "new body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(updated, true)
+	if _, err := st.db.Exec(`UPDATE notes SET content='Searchable **changed**' WHERE id=?`, note.ID); err != nil {
+		t.Fatal(err)
+	}
+	external, err := st.GetNote(note.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(external, false)
+}
+
 func TestRevisionListUsesOrderedIndex(t *testing.T) {
 	st := newCleanV3Store(t)
 	rows, err := st.db.Query("EXPLAIN QUERY PLAN "+revisionListSQL, "example", 20)

@@ -36,6 +36,16 @@ CREATE TABLE IF NOT EXISTS notes (
     tags_text   TEXT NOT NULL DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS note_excerpts (
+    note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+    excerpt TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE TRIGGER IF NOT EXISTS invalidate_note_excerpt AFTER UPDATE OF content ON notes
+BEGIN
+    DELETE FROM note_excerpts WHERE note_id = OLD.id;
+END;
+
 CREATE TABLE IF NOT EXISTS tags (
     id         TEXT PRIMARY KEY,
     name       TEXT NOT NULL UNIQUE,

@@ -70,15 +70,6 @@ func (e *NoteExport) Close() error {
 	return closeErr
 }
 
-type exportScanner struct {
-	rows  *sql.Rows
-	rowid *int64
-}
-
-func (s exportScanner) Scan(dest ...any) error {
-	return s.rows.Scan(append([]any{s.rowid}, dest...)...)
-}
-
 // NextBatch has a soft byte budget: one oversized note is never truncated.
 // Rowid is immutable for this snapshot and avoids OFFSET rescanning.
 func (e *NoteExport) NextBatch(ctx context.Context) ([]*Note, error) {
@@ -100,7 +91,7 @@ func (e *NoteExport) NextBatch(ctx context.Context) ([]*Note, error) {
 	notes := make([]*Note, 0, exportBatchNotes)
 	size := 0
 	for rows.Next() {
-		note, err := scanNote(exportScanner{rows, &e.after})
+		note, err := scanNote(prefixedNoteScanner{rows, &e.after})
 		if err != nil {
 			rows.Close()
 			return nil, err

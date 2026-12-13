@@ -154,7 +154,12 @@ func createNote(tx *sql.Tx, in NoteInput) (*Note, error) {
 		}
 	}
 	note.Excerpt = textutil.Excerpt(note.Content, 160)
-	return note, nil
+	return note, cacheExcerpt(tx, note)
+}
+
+func cacheExcerpt(tx *sql.Tx, note *Note) error {
+	_, err := tx.Exec(`INSERT OR REPLACE INTO note_excerpts(note_id,excerpt) VALUES(?,?)`, note.ID, note.Excerpt)
+	return err
 }
 
 // NotePatch is a partial update. nil fields are left untouched.
@@ -321,7 +326,11 @@ func updateNote(tx *sql.Tx, id string, p NotePatch) (*Note, error) {
 			return nil, err
 		}
 	}
-	return readNote(tx, id)
+	note, err := readNote(tx, id)
+	if err != nil {
+		return nil, err
+	}
+	return note, cacheExcerpt(tx, note)
 }
 
 // AppendToNote appends Markdown to an existing note, separated by a blank line.
@@ -431,11 +440,13 @@ func findExisting(db noteReader, in NoteInput) (*Note, error) {
 // read
 // ---------------------------------------------------------------------------
 
-const noteSelect = `
-SELECT n.id, n.title, n.content, COALESCE(n.notebook_id, ''), COALESCE(nb.name, ''),
+const noteMetadata = `, COALESCE(n.notebook_id, ''), COALESCE(nb.name, ''),
        n.pinned, n.source, n.author, n.external_id, n.version, n.word_count,
        n.created_at, n.updated_at, COALESCE(n.deleted_at, '')
 FROM notes n LEFT JOIN notebooks nb ON nb.id = n.notebook_id`
+
+const noteSelect = `SELECT n.id, n.title, n.content` + noteMetadata
+const listNoteSelect = `SELECT e.excerpt, n.id, n.title, CASE WHEN e.excerpt IS NULL THEN n.content ELSE '' END` + noteMetadata + ` LEFT JOIN note_excerpts e ON e.note_id=n.id`
 
 // GetNote loads one note (including soft-deleted ones) with tags.
 func (s *Store) GetNote(id string) (*Note, error) {
@@ -585,7 +596,11 @@ func (s *Store) ListNotes(f ListFilter) ([]*Note, int, error) {
 		order = "n.deleted_at DESC"
 	}
 
-	q := noteSelect + clause + " ORDER BY n.pinned DESC, " + order + " LIMIT ? OFFSET ?"
+	projection := listNoteSelect
+	if f.WithBody {
+		projection = noteSelect
+	}
+	q := projection + clause + " ORDER BY n.pinned DESC, " + order + " LIMIT ? OFFSET ?"
 	args = append(args, f.Limit, f.Offset)
 
 	rows, err := s.db.Query(q, args...)
@@ -597,11 +612,20 @@ func (s *Store) ListNotes(f ListFilter) ([]*Note, int, error) {
 	notes := []*Note{}
 	ids := []string{}
 	for rows.Next() {
-		n, err := scanNote(rows)
+		var excerpt sql.NullString
+		var scanner noteScanner = rows
+		if !f.WithBody {
+			scanner = prefixedNoteScanner{rows, &excerpt}
+		}
+		n, err := scanNote(scanner)
 		if err != nil {
 			return nil, 0, err
 		}
-		n.Excerpt = textutil.Excerpt(n.Content, 160)
+		if excerpt.Valid {
+			n.Excerpt = excerpt.String
+		} else {
+			n.Excerpt = textutil.Excerpt(n.Content, 160)
+		}
 		if !f.WithBody {
 			n.Content = ""
 		}
@@ -915,7 +939,18 @@ func (s *Store) GetRevision(id string) (*Revision, string, error) {
 // internals
 // ---------------------------------------------------------------------------
 
-func scanNote(sc interface{ Scan(...any) error }) (*Note, error) {
+type noteScanner interface{ Scan(...any) error }
+
+type prefixedNoteScanner struct {
+	rows   *sql.Rows
+	prefix any
+}
+
+func (scanner prefixedNoteScanner) Scan(dest ...any) error {
+	return scanner.rows.Scan(append([]any{scanner.prefix}, dest...)...)
+}
+
+func scanNote(sc noteScanner) (*Note, error) {
 	var n Note
 	var notebookID, notebookName, author, externalID, createdAt, updatedAt, deletedAt string
 	var pinned int
