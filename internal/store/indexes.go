@@ -73,6 +73,13 @@ DROP TRIGGER IF EXISTS trg_notes_fts_update;
 
 // installIndexes creates all v3 structures. It is called from migrate and is
 // safe to call repeatedly. needRebuild is true when the library predates v3.
+func (s *Store) hasFTSTriggers() (bool, error) {
+	var count int
+	err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='trigger' AND tbl_name='notes'
+		AND name IN ('trg_notes_fts_insert', 'trg_notes_fts_delete', 'trg_notes_fts_update')`).Scan(&count)
+	return count == 3, err
+}
+
 func (s *Store) installIndexes(needRebuild bool) error {
 	indexDone := startup.Stage("startup.database.indexes")
 	defer indexDone()
@@ -96,26 +103,33 @@ func (s *Store) installIndexes(needRebuild bool) error {
 	// SQLite's ordinary integrity_check does not compare external-content FTS
 	// postings with notes. A stale posting list can make subsequent writes fail
 	// with SQLITE_CORRUPT_VTAB (267), even when every source row is intact.
-	if s.ftsEnabled && ftsExists == 0 {
-		needRebuild = true
+	if s.ftsEnabled {
+		complete, err := s.hasFTSTriggers()
+		if err != nil {
+			return err
+		}
+		needRebuild = needRebuild || ftsExists == 0 || !complete
 	}
 	// Posting validation belongs to explicit maintenance, not every startup.
 
 	if needRebuild {
-		if err := s.RebuildIndexes(); err != nil {
-			return err
-		}
+		return s.RebuildIndexes()
 	}
 
-	if _, err := s.db.Exec(materialisedTriggersSQL); err != nil {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(materialisedTriggersSQL); err != nil {
 		return fmt.Errorf("store: install materialised triggers: %w", err)
 	}
 	if s.ftsEnabled {
-		if _, err := s.db.Exec(ftsTriggersSQL); err != nil {
+		if _, err := tx.Exec(ftsTriggersSQL); err != nil {
 			return fmt.Errorf("store: install fts triggers: %w", err)
 		}
 	}
-	return nil
+	return tx.Commit()
 }
 
 // rebuildMaterialised refreshes the denormalised columns from the normalised

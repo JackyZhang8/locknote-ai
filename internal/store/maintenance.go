@@ -107,6 +107,11 @@ func (s *Store) CheckDatabase() error {
 	if !s.ftsEnabled {
 		return errors.New("full-text index is missing")
 	}
+	if complete, err := s.hasFTSTriggers(); err != nil {
+		return err
+	} else if !complete {
+		return errors.New("full-text synchronization triggers are missing")
+	}
 	if _, err := s.db.Exec("INSERT INTO notes_fts(notes_fts,rank) VALUES('integrity-check',1)"); err != nil {
 		return fmt.Errorf("full-text integrity failed: %w", err)
 	}

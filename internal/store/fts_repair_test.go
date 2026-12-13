@@ -5,6 +5,39 @@ import (
 	"testing"
 )
 
+func TestReopenRebuildsFTSAfterMissingUpdateTrigger(t *testing.T) {
+	st := newTestStore(t)
+	note, err := st.CreateNote(NoteInput{Title: "index test", Content: "oldposting"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec("DROP TRIGGER trg_notes_fts_update"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CheckDatabase(); err == nil {
+		t.Fatal("missing update trigger went undetected")
+	}
+	if _, err := st.db.Exec(`UPDATE notes SET content='newposting' WHERE id=?`, note.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(st.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	if err := reopened.CheckDatabase(); err != nil {
+		t.Fatal(err)
+	}
+	for query, want := range map[string]int{"oldposting": 0, "newposting": 1} {
+		if _, total, err := reopened.ListNotes(ListFilter{Query: query}); err != nil || total != want {
+			t.Fatalf("%s: total=%d err=%v", query, total, err)
+		}
+	}
+}
+
 func TestExplicitMaintenanceRepairsStaleFTS(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "repair.db")
 	st, err := Open(path)
