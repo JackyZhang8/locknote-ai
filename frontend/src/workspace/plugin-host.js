@@ -4,14 +4,18 @@ export function createPluginHost({
   openForm, closeForm, closeCtxMenu
 }) {
   var recentPluginChanges = new Map();
+  const echoLifetime = 60000;
   function pluginEvent(name, payload) {
     if (name === 'note:change' && payload) {
       var noteId = payload.noteId || (payload.note && payload.note.id);
       var version = payload.version || (payload.note && payload.note.version);
       if (noteId && Number.isInteger(version)) {
         var key = JSON.stringify([noteId, version, payload.type || 'note.updated', payload.source || '']);
-        if (recentPluginChanges.has(key)) return;
-        recentPluginChanges.set(key, true);
+        const now = Date.now();
+        const age = now - recentPluginChanges.get(key);
+        if (age >= 0 && age < echoLifetime) return;
+        recentPluginChanges.delete(key);
+        recentPluginChanges.set(key, now);
         if (recentPluginChanges.size > 512) recentPluginChanges.delete(recentPluginChanges.keys().next().value);
       }
     }

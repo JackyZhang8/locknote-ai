@@ -254,3 +254,20 @@ test('committed plugin create still returns its receipt if refreshing the list f
   assert.equal(events[0].payload.note.id, 'created');
   assert.equal(notices.length, 1);
 });
+test('plugin echo cache expires and remains bounded across a long session', async t => {
+  let now = 1000, delivered = 0;
+  t.mock.method(Date, 'now', () => now);
+  const {pluginEvent} = await harness({window:{dispatchEvent() { delivered++; }}});
+  const emit = noteId => pluginEvent('note:change', {noteId, version:1});
+  emit('first'); emit('first');
+  assert.equal(delivered, 1);
+  now += 60000;
+  emit('first');
+  assert.equal(delivered, 2);
+  for (let index = 0; index < 512; index++) emit(String(index));
+  emit('first'); emit('511');
+  assert.equal(delivered, 515);
+  now = 0;
+  emit('first');
+  assert.equal(delivered, 516);
+});

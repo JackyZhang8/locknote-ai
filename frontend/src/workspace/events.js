@@ -4,7 +4,6 @@ export function createWorkspaceEvents({
 }) {
   // 桌面窗口里 Wails 的 asset server 不支持流式响应，所以用 Wails 事件；
   // 浏览器里仍然用 SSE。
-  var changedNoteIds = new Set();
   var importedNotesChanged = false;
   var latestAIChange = null;
   var pendingPluginChanges = new Map();
@@ -37,7 +36,6 @@ export function createWorkspaceEvents({
       retryChangesLater();
       return Promise.resolve();
     }
-    var ids = changedNoteIds;
     const current = generation;
     var imported = importedNotesChanged;
     var aiChange = latestAIChange;
@@ -48,13 +46,12 @@ export function createWorkspaceEvents({
       pluginEvent('note:change', change);
     }
     latestAIChange = null;
-    changedNoteIds = new Set();
     importedNotesChanged = false;
     return refreshAll({ keepSelection: true, retryChanges: true }).then(function () {
       if (generation !== current) return;
       var selected = state.note && state.note.id;
       var token = selectionVersion();
-      if (selected && (imported || ids.has(selected))) {
+      if (selected && (imported || pluginChanges.some(change => change.noteId === selected))) {
         return api('/notes/' + selected, { signal: reads.signal }).then(function (note) {
           if (generation !== current) return;
           if (token === selectionVersion() && state.selectedId === selected && state.note && state.note.id === selected &&
@@ -82,8 +79,7 @@ export function createWorkspaceEvents({
     }, function (err) {
       if (generation !== current) return;
       pluginChanges.filter(function (change) { return change.type === 'note.deleted'; }).forEach(notifyPlugin);
-      ids.forEach(function (id) { changedNoteIds.add(id); });
-      importedNotesChanged = importedNotesChanged || imported;
+      importedNotesChanged = true;
       latestAIChange = latestAIChange || aiChange;
       if (retryDelay === 1000) toast(err.message);
       retryChangesLater();
@@ -96,7 +92,6 @@ export function createWorkspaceEvents({
     if (data.type === 'token.changed') { queueSystem(); return; }
     if (data.type === 'settings.changed') { queueSettings(); return; }
     if (data.noteId) pendingPluginChanges.set(data.noteId, data);
-    if (data.noteId) changedNoteIds.add(data.noteId);
     if (data.noteId && data.source && data.source !== 'web' && !data.source.startsWith('plugin:')) latestAIChange = data;
     if (data.type === 'notes.imported' || data.type === 'notes.batch' || data.type === 'library.changed') importedNotesChanged = true;
     queueChangeRefresh();
