@@ -9,6 +9,71 @@ import (
 	"time"
 )
 
+func TestRepeatedSnapshotAndConnectionCancellation(t *testing.T) {
+	st := newCleanV3Store(t)
+	note, err := st.CreateNote(NoteInput{Title: "cycling", Content: "initial"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for round := range 32 {
+		checkCancelledConnectionWait(t, st)
+		snapshot, err := st.OpenNoteExport(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := strings.Repeat("循环", round+1)
+		updated, writeErr := st.UpdateNote(note.ID, NotePatch{Content: &body})
+		batch, readErr := snapshot.NextBatch(context.Background())
+		closeErr := snapshot.Close()
+		if writeErr != nil || readErr != nil || closeErr != nil {
+			t.Fatalf("round %d: write=%v read=%v close=%v", round, writeErr, readErr, closeErr)
+		}
+		if len(batch) != 1 || batch[0].Content != note.Content || updated.Version != note.Version+1 {
+			t.Fatalf("round %d: inconsistent snapshot or version", round)
+		}
+		note = updated
+		if stats := st.db.Stats(); stats.InUse != 0 {
+			t.Fatalf("round %d: connection still in use: %+v", round, stats)
+		}
+	}
+	if err := st.CheckDatabase(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkCancelledConnectionWait(t *testing.T, st *Store) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	conn, err := st.db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	before := st.db.Stats().WaitCount
+	result := make(chan error, 1)
+	go func() {
+		_, err := st.DataVersionContext(ctx)
+		result <- err
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for st.db.Stats().WaitCount == before {
+		if time.Now().After(deadline) {
+			t.Fatal("version query did not enter the connection queue")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelled version query remained in queue")
+	}
+}
+
 func TestExportSnapshotBatchesAndConcurrentWrites(t *testing.T) {
 	st := newTestStore(t)
 	if _, err := st.db.Exec("DELETE FROM notes"); err != nil {
