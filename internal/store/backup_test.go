@@ -101,6 +101,32 @@ func TestRestoreVerifiesSnapshotAndNeverOverwrites(t *testing.T) {
 	}
 }
 
+func TestAutoBackupDetectsTruncationWithoutBlockingWeekly(t *testing.T) {
+	st := newTestStore(t)
+	t.Setenv("LOCKNOTE_BACKUP_DIR", t.TempDir())
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	if err := st.AutoBackup(now); err != nil {
+		t.Fatal(err)
+	}
+	daily := filepath.Join(st.backupRoot(), "daily", "locknote-2026-01-01.db")
+	weekly := filepath.Join(st.backupRoot(), "weekly", "locknote-2026-W01.db")
+	if err := os.Truncate(daily, 8); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(weekly); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AutoBackup(now); err == nil {
+		t.Fatal("ignored truncated backup")
+	}
+	if info, err := os.Stat(daily); err != nil || info.Size() != 8 {
+		t.Fatal("damaged source replaced", err)
+	}
+	if err := VerifyBackup(weekly); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestBackupIncludesWALAndRotatesOnlyManagedFiles(t *testing.T) {
 	st := newTestStore(t)
 	t.Setenv("LOCKNOTE_BACKUP_DIR", t.TempDir())

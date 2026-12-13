@@ -113,6 +113,7 @@ func (s *Store) AutoBackup(now time.Time) error {
 	}
 	defer lease.Close()
 	year, week := now.ISOWeek()
+	var failures []error
 	for _, plan := range []struct {
 		kind, stamp string
 		keep        int
@@ -122,18 +123,41 @@ func (s *Store) AutoBackup(now time.Time) error {
 	} {
 		dir := filepath.Join(s.backupRoot(), plan.kind)
 		target := filepath.Join(dir, "locknote-"+plan.stamp+".db")
-		if _, err := os.Stat(target); err == nil {
-			continue
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		if err := s.backupTo(target); err != nil && !errors.Is(err, os.ErrExist) {
-			return err
-		}
-		if err := pruneBackups(dir, plan.keep); err != nil {
-			return err
+		if err := s.ensureBackup(plan.kind, target, plan.keep); err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", target, err))
 		}
 	}
+	return errors.Join(failures...)
+}
+
+func (s *Store) ensureBackup(kind, target string, keep int) error {
+	info, err := os.Lstat(target)
+	if errors.Is(err, os.ErrNotExist) {
+		if err := s.backupTo(target); err != nil {
+			return err
+		}
+		info, err = os.Lstat(target)
+		if err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	} else if !info.Mode().IsRegular() {
+		return errors.New("自动备份不是普通文件")
+	} else if previous := s.verifiedBackups[kind]; previous == nil || !os.SameFile(previous, info) || previous.Size() != info.Size() || !previous.ModTime().Equal(info.ModTime()) {
+		if err := VerifyBackup(target); err != nil {
+			return fmt.Errorf("备份校验失败，原件已保留: %w", err)
+		}
+	} else {
+		return nil
+	}
+	if err := pruneBackups(filepath.Dir(target), keep); err != nil {
+		return err
+	}
+	if s.verifiedBackups == nil {
+		s.verifiedBackups = make(map[string]os.FileInfo)
+	}
+	s.verifiedBackups[kind] = info
 	return nil
 }
 

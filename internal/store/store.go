@@ -35,14 +35,15 @@ const schemaVersion = 3
 
 // Store wraps the SQLite connection.
 type Store struct {
-	lease      *os.File
-	closeOnce  sync.Once
-	closeErr   error
-	backupMu   sync.Mutex
-	tokenMu    sync.Mutex
-	db         *sql.DB
-	path       string
-	ftsEnabled bool
+	lease           *os.File
+	closeOnce       sync.Once
+	closeErr        error
+	backupMu        sync.Mutex
+	verifiedBackups map[string]os.FileInfo
+	tokenMu         sync.Mutex
+	db              *sql.DB
+	path            string
+	ftsEnabled      bool
 }
 
 // Open opens (and creates if needed) the database at path.
