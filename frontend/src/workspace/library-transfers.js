@@ -178,44 +178,46 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
     }
     function consume(line) {
       if (cancelled || !line || !line.trim()) return;
-      var p;
-      try { p = JSON.parse(line); } catch (e) { return; }
-      if (typeof p.total === 'number') total = p.total;
-      if (typeof p.deleted === 'number') deleted = p.deleted;
-      remaining = p.remaining == null ? Math.max(0, total - deleted) : p.remaining;
-      if (p.error) failure = tr(p.error);
-      if (p.done && remaining === 0) finished = true;
-      if (p.cancelled) failure = tr('已停止');
-      var text = p.error ? p.error
-        : p.done ? tr('回收站已清空')
-        : p.cancelled ? tr('已停止')
-        : fmt('正在逐篇永久删除…（剩余 {0} 篇）',
-          p.remaining == null ? Math.max(0, total - deleted) : p.remaining);
+      const invalid = tr('清空回收站失败');
+      if (finished || failure) throw new Error(failure || invalid);
+      let p;
+      try { p = JSON.parse(line); } catch { throw new Error(invalid); }
+      if (p?.error || p?.cancelled === true) {
+        failure = typeof p.error === 'string' ? tr(p.error) : tr('已停止');
+        return;
+      }
+      if (![p?.total, p?.deleted, p?.remaining].every(count => Number.isSafeInteger(count) && count >= 0) ||
+          p.deleted + p.remaining > p.total || p.deleted < deleted) throw new Error(invalid);
+      total = p.total;
+      deleted = p.deleted;
+      remaining = p.remaining;
+      finished = p.done === true && remaining === 0;
+      var text = finished ? tr('回收站已清空') : fmt('正在逐篇永久删除…（剩余 {0} 篇）', remaining);
       progress(deleted, total, text);
     }
-    function readStream(res) {
+    async function readStream(res) {
       if (!res.body || !res.body.getReader) {
         return res.text().then(function (text) { text.split('\n').forEach(consume); });
       }
       var reader = res.body.getReader();
       var decoder = new TextDecoder('utf-8');
       var buf = '';
-      function pump() {
-        if (cancelled) return reader.cancel().catch(function () {});
-        return reader.read().then(function (part) {
-          if (cancelled) return;
+      try {
+        while (!cancelled) {
+          const part = await reader.read();
           if (part.done) {
-            if (buf.trim()) consume(buf);
+            consume(buf + decoder.decode());
             return;
           }
           buf += decoder.decode(part.value, { stream: true });
           var parts = buf.split('\n');
           buf = parts.pop();
           parts.forEach(consume);
-          return pump();
-        });
+        }
+      } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
       }
-      return pump();
     }
 
     overlay.classList.add('show');
@@ -242,6 +244,7 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
       return syncAfterTrash();
     }).catch(function (err) {
       if (cancelled) return;
+      controller?.abort();
       close();
       toast(err.message || tr('清空回收站失败'));
       return syncAfterTrash();

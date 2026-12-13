@@ -846,3 +846,18 @@ test('disposing transfers aborts an import and ignores a late success', async t 
   await pending;
   assert.deepEqual(events, []);
 });
+test('trash cleanup rejects malformed terminal records with or without streaming', async t => {
+  const {createLibraryTransfers} = await import('../frontend/src/workspace/library-transfers.js');
+  const messages = [];
+  const records = ['{"done":true}', '{"total":1,"deleted":1,"remaining":0,"done":true}\nbroken'];
+  const responses = records.flatMap(text => [new Response(text), {ok:true, text:async () => text}]);
+  const bodies = responses.map(response => response.body).filter(Boolean);
+  t.mock.method(globalThis, 'fetch', async () => responses.shift());
+  const transfers = createLibraryTransfers({
+    $:() => ({style:{}, classList:{add() {}, remove() {}}, addEventListener() {}, removeEventListener() {}}),
+    tr:String, fmt:String, toast:message => messages.push(message), renderSettingsInfo() {}, refreshAll:async () => {}
+  });
+  while (responses.length) await transfers.emptyTrashWithProgress();
+  assert.deepEqual(messages, Array(4).fill('清空回收站失败'));
+  assert.ok(bodies.every(body => !body.locked));
+});
