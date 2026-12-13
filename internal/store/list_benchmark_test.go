@@ -72,3 +72,57 @@ func BenchmarkNoteSummaryPage(b *testing.B) {
 		}
 	}
 }
+func seedPageRows(tb testing.TB, st *Store, count int) {
+	tb.Helper()
+	if _, err := st.db.Exec(`WITH RECURSIVE seq(num) AS (VALUES(1) UNION ALL SELECT num+1 FROM seq WHERE num<?)
+        INSERT INTO notes(id,title,content,created_at,updated_at) SELECT printf('page%06d',num),'tied','sample','','' FROM seq`, count); err != nil {
+		tb.Fatal(err)
+	}
+}
+
+func TestDeepPageKeepsOrderAndProjection(t *testing.T) {
+	st := newCleanV3Store(t)
+	seedPageRows(t, st, 1100)
+	for _, body := range []bool{false, true} {
+		notes, total, err := st.ListNotes(ListFilter{Query: "sample", Offset: 1050, Limit: 15, WithBody: body})
+		if err != nil || total != 1100 || len(notes) != 15 {
+			t.Fatal(total, err)
+		}
+		for index, note := range notes {
+			if note.ID != fmt.Sprintf("page%06d", 1051+index) || (note.Content == "sample") != body {
+				t.Fatal(index, note)
+			}
+		}
+	}
+}
+
+func BenchmarkDeepPage(b *testing.B) {
+	st, err := Open(filepath.Join(b.TempDir(), "deep.db"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { st.Close() })
+	if _, err := st.db.Exec(dropTriggersSQL); err != nil {
+		b.Fatal(err)
+	}
+	seedPageRows(b, st, 30000)
+	for _, deferJoins := range []bool{false, true} {
+		query := pageQuery(listNoteSelect, " WHERE n.deleted_at IS NULL", "n.updated_at DESC", deferJoins)
+		b.Run(fmt.Sprintf("defer-joins-%t", deferJoins), func(b *testing.B) {
+			for b.Loop() {
+				rows, err := st.db.Query(query, 50, 29000)
+				if err != nil {
+					b.Fatal(err)
+				}
+				count := 0
+				for rows.Next() {
+					count++
+				}
+				rows.Close()
+				if rows.Err() != nil || count != 50 {
+					b.Fatal(count, rows.Err())
+				}
+			}
+		})
+	}
+}

@@ -127,7 +127,7 @@ func (s *Store) listNotes(ctx context.Context, f ListFilter, bodyBudget int) ([]
 	if f.WithBody {
 		projection = listBodySelect
 	}
-	q := projection + clause + " ORDER BY n.pinned DESC, " + order + ", n.rowid ASC LIMIT ? OFFSET ?"
+	q := pageQuery(projection, clause, order, f.Offset >= 1000)
 	args = append(args, f.Limit, f.Offset)
 
 	rows, err := tx.QueryContext(ctx, q, args...)
@@ -178,6 +178,15 @@ func (s *Store) listNotes(ctx context.Context, f ListFilter, bodyBudget int) ([]
 		}
 	}
 	return notes, total, nil
+}
+
+func pageQuery(projection, clause, order string, deferJoins bool) string {
+	sort := " ORDER BY n.pinned DESC, " + order + ", n.rowid ASC"
+	page := clause + sort + " LIMIT ? OFFSET ?"
+	if deferJoins {
+		return projection + " WHERE n.rowid IN (SELECT n.rowid FROM notes n" + page + ")" + sort
+	}
+	return projection + page
 }
 
 // AllLiveNotes returns every non-deleted note with its body and tags, in a
