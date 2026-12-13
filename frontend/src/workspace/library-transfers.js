@@ -1,6 +1,17 @@
 import { readBackup } from './backup-stream.js';
 
 export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSettingsInfo }) {
+  let disposed = false;
+  let stopExport, stopTrash, importController, refreshTimer;
+
+  function dispose() {
+    disposed = true;
+    clearTimeout(refreshTimer);
+    stopExport?.();
+    stopTrash?.();
+    importController?.abort();
+  }
+
   function formatBytes(n) {
     if (n < 1024) return n + ' B';
     if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
@@ -9,6 +20,7 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
 
   // 整库导出：流式读取响应体，边下载边推进进度条，而不是立刻弹一个空白标签页。
   function exportBackup() {
+    if (disposed || stopExport) return;
     var overlay = $('exportOverlay');
     var bar = $('exportBar');
     var stage = $('exportStage');
@@ -19,6 +31,8 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
     var track = overlay.querySelector('.progress-track');
     var cancelled = false;
     var closed = false;
+    let completed = false;
+    stopExport = onCancel;
     var started = Date.now();
     // 第一个字节到达前给出「仍在干活」的持续反馈，而不是一条静止的进度条。
     var ticker = setInterval(function () {
@@ -29,15 +43,18 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
       if (closed) return;
       closed = true;
       clearInterval(ticker);
+      stopExport = null;
       track.classList.remove('pending');
       overlay.classList.remove('show');
       cancelBtn.removeEventListener('click', onCancel);
     }
     function onCancel() {
+      if (closed) return;
+      if (completed) return close();
       cancelled = true;
       if (controller) controller.abort();
       close();
-      toast(tr('已取消导出'));
+      if (!disposed) toast(tr('已取消导出'));
     }
     function progress(value, bytes, text) {
       if (closed) return;
@@ -68,6 +85,7 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
       }
       if (cancelled) return;
       const res = await fetch('/api/export?format=markdown', init);
+      if (cancelled) return;
       if (!res.ok) throw new Error(fmt('导出失败 {0}', res.status));
       var disposition = res.headers.get('Content-Disposition') || '';
       var match = /filename="?([^";]+)"?/.exec(disposition);
@@ -93,6 +111,7 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
             setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
           }
         }
+        completed = true;
         toast(fmt('已导出 {0}', filename));
         setTimeout(close, 900);
       }
@@ -113,6 +132,8 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
   // 清空回收站：服务端逐篇独立事务 + NDJSON 进度流。取消只停止后续删除，
   // 已提交的删除保留，剩余笔记仍在回收站（这正是独立事务想要的效果）。
   function emptyTrashWithProgress() {
+    if (disposed || stopTrash) return;
+    stopTrash = onCancel;
     var overlay = $('trashOverlay');
     var bar = $('trashBar');
     var stage = $('trashStage');
@@ -126,6 +147,7 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
     function close() {
       if (closed) return;
       closed = true;
+      stopTrash = null;
       overlay.classList.remove('show');
       cancelBtn.removeEventListener('click', onCancel);
     }
@@ -138,20 +160,24 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
       if (text) stage.textContent = text;
     }
     function syncAfterTrash() {
-      return refreshAll().then(function () { renderSettingsInfo(); }).catch(function () {});
+      if (disposed) return;
+      return refreshAll().then(function () { if (!disposed) renderSettingsInfo(); }).catch(function () {});
     }
     function onCancel() {
-      if (closed || finished) return;
+      if (closed) return;
+      if (finished && !disposed) return close();
       cancelled = true;
       if (controller) controller.abort();
       close();
+      if (disposed) return;
       toast(fmt('已取消 · 已清理 {0} 篇，剩余 {1} 篇仍在回收站',
         deleted, remaining));
       // 服务端可能还在收尾当前这一篇，稍等再刷新列表。
-      setTimeout(syncAfterTrash, 300);
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(syncAfterTrash, 300);
     }
     function consume(line) {
-      if (!line || !line.trim()) return;
+      if (cancelled || !line || !line.trim()) return;
       var p;
       try { p = JSON.parse(line); } catch (e) { return; }
       if (typeof p.total === 'number') total = p.total;
@@ -215,7 +241,7 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
       setTimeout(close, 700);
       return syncAfterTrash();
     }).catch(function (err) {
-      if (cancelled || (err && err.name === 'AbortError')) return;
+      if (cancelled) return;
       close();
       toast(err.message || tr('清空回收站失败'));
       return syncAfterTrash();
@@ -224,9 +250,10 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
 
   var importingFiles = false;
   async function importNoteFiles(files) {
-    if (!files.length || importingFiles) return;
+    if (disposed || !files.length || importingFiles) return;
     if (files.some(function (file) { return !/\.(md|markdown|txt|zip)$/i.test(file.name); })) { toast(tr('只支持 Markdown 或 ZIP')); return; }
     importingFiles = true;
+    importController = new AbortController();
     $('importPick').disabled = true;
     const status = $('importStatus');
     let failure = tr('导入失败');
@@ -235,34 +262,40 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
       files.forEach(file => form.append('files', file, file.name));
       status.textContent = tr('正在导入…') + ' ' + files.length + ' · ' + formatBytes(files.reduce((sum, file) => sum + file.size, 0));
       failure = tr('导入结果未知，请刷新核对后再重试');
-      const response = await fetch('/api/import?atomic=1&duplicates=' + encodeURIComponent($('importDuplicates').value), { method: 'POST', body: form });
+      const response = await fetch('/api/import?atomic=1&duplicates=' + encodeURIComponent($('importDuplicates').value), { method: 'POST', body: form, signal: importController.signal });
+      if (disposed) return;
       status.textContent = tr('正在核对导入结果…');
       if (!response.ok) {
         if (response.status === 413) failure = tr('导入文件过大');
         if (response.status === 507) failure = tr('磁盘空间不足，请释放空间后重试。');
         const detail = await response.json();
+        if (disposed) return;
         if (typeof detail?.error === 'string' && detail.error) failure = tr(detail.error);
         status.textContent = failure;
         toast(failure);
         return;
       }
       const res = await response.json();
+      if (disposed) return;
       if (![res?.created, res?.updated ?? 0, res?.skipped].every(count => Number.isSafeInteger(count) && count >= 0) ||
           (res.errors != null && !Array.isArray(res.errors))) throw new Error(failure);
       const msg = tr('已导入 ') + res.created + tr(' 篇笔记') + ' · ' + tr('更新') + ' ' + (res.updated || 0) + ' · ' + tr('跳过') + ' ' + res.skipped + ' · ' + tr('失败') + ' ' + (res.errors || []).length;
       status.textContent = msg;
       failure = msg + ' · ' + tr('列表刷新失败，请手动刷新');
       await refreshAll({ keepSelection: true });
+      if (disposed) return;
       renderSettingsInfo();
       toast(msg);
     } catch {
+      if (disposed) return;
       status.textContent = failure;
       toast(failure);
     } finally {
-      $('importPick').disabled = false;
+      if (!disposed) $('importPick').disabled = false;
+      importController = null;
       importingFiles = false;
     }
   }
 
-  return { exportBackup, emptyTrashWithProgress, importNoteFiles };
+  return { exportBackup, emptyTrashWithProgress, importNoteFiles, dispose };
 }

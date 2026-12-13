@@ -832,3 +832,17 @@ test('import distinguishes unknown outcome, storage rejection and refresh failur
     assert.equal(fields.importPick.disabled, false);
   }
 });
+test('disposing transfers aborts an import and ignores a late success', async t => {
+  const {createLibraryTransfers} = await import('../frontend/src/workspace/library-transfers.js');
+  const fields = {importPick:{}, importStatus:{}, importDuplicates:{value:'skip'}};
+  let signal, finish;
+  const events = [];
+  t.mock.method(globalThis, 'fetch', (_, init) => new Promise(resolve => {signal = init.signal; finish = resolve;}));
+  const transfers = createLibraryTransfers({$:id => fields[id], tr:String, toast:msg => events.push(msg), refreshAll:() => events.push('refresh')});
+  const pending = transfers.importNoteFiles([Object.assign(new Blob(['note']), {name:'note.md'})]);
+  transfers.dispose();
+  assert.equal(signal.aborted, true);
+  finish(Response.json({created:1, skipped:0}));
+  await pending;
+  assert.deepEqual(events, []);
+});

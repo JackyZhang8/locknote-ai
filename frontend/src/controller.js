@@ -542,6 +542,7 @@ export function startWorkspace() {
       metaRead.cancel();
       clearTimeout(toastTimer);
       disposeAutosave();
+      transfers.dispose();
       releaseList();
       releaseEditor();
       releaseViewport();
