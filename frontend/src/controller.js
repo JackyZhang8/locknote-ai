@@ -83,10 +83,6 @@ export function startWorkspace() {
     el.classList.add('show');
     clearTimeout(el._t);
     el._t = setTimeout(function () { el.classList.remove('show'); }, opts && opts.ms ? opts.ms : 2600);
-    return () => {
-      releaseEditor();
-      releaseViewport();
-    };
   }
 
   /* ------------------------------------------------------------ progress */
@@ -502,6 +498,10 @@ export function startWorkspace() {
         }
       });
     });
+    return () => {
+      releaseEditor();
+      releaseViewport();
+    };
   }
 
   function importNoteFiles(files) {
