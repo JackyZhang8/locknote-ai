@@ -19,12 +19,21 @@ async function main() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'locknote-soak-')));
   const started = Date.now();
   const child = spawn(executable, ['-data', root, '-addr', address, '-safe-plugins'], {
-    stdio:'ignore', env:{...process.env, HOME:root, LOCKNOTE_MCP_HOME:root}
+    stdio:['ignore', 'ignore', 'pipe'], env:{...process.env, HOME:root, LOCKNOTE_MCP_HOME:root}
   });
+  let diagnostics = '';
+  child.stderr.setEncoding('utf8').on('data', chunk => {
+    diagnostics = (diagnostics + chunk).slice(-4096);
+  });
+  let exitReason = '';
   let exited = false;
   const stopped = new Promise(resolve => {
-    child.once('error', () => { exited = true; resolve(); });
-    child.once('exit', () => { exited = true; resolve(); });
+    child.once('error', error => { exitReason = `spawn error: ${error.code}`; });
+    child.once('close', (code, signal) => {
+      exitReason ||= signal ? `signal=${signal}` : `code=${code}`;
+      exited = true;
+      resolve();
+    });
   });
   const terminate = () => { if (!exited) child.kill('SIGTERM'); };
   process.once('SIGINT', terminate);
@@ -40,9 +49,14 @@ async function main() {
   }
   try {
     for (;;) {
-      assert.ok(!exited && Date.now() - started < 45000, 'desktop did not reach frontend.first.interactive');
       let trace = '';
       try { trace = readFileSync(join(root, 'startup.log'), 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      if (exited || Date.now() - started >= 45000) {
+        const stage = [...trace.matchAll(/^\[(?:STARTUP|FRONTEND)\] ((?:startup|frontend)\.[a-z._]+) /gm)].at(-1)?.[1] ?? 'none';
+        const reason = exited ? `exited (${exitReason})` : 'timed out after 45s';
+        const hint = diagnostics.includes('没有可用的 macOS Quartz 图形会话') ? '；请在 macOS 桌面会话中运行' : '';
+        throw new Error(`desktop ${reason} before frontend.first.interactive; last stage=${stage}${hint}`);
+      }
       if (trace.includes('frontend.first.interactive')) break;
       await sleep(200);
     }
