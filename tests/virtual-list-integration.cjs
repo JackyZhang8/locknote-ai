@@ -419,6 +419,23 @@ test('slow creation does not steal focus from a later selection', async () => {
   assert.equal(app.state.note.id, 'selected');
   assert.equal(app.state.selectedId, 'selected');
 });
+test('switching notes aborts the previous request without showing an error', async () => {
+  const { app } = appHarness((url, { signal }) => {
+    if (url.endsWith('/first')) return new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason));
+    });
+    return Promise.resolve({ ok: true, json: async () => ({ id: 'last', source: 'web' }) });
+  });
+  await Promise.all([app.selectNote('first'), app.selectNote('last')]);
+  assert.equal(app.state.note.id, 'last');
+  assert.equal(app.message, undefined);
+});
+test('reselecting a note never rolls back a newer revision', async () => {
+  const { app } = appHarness(async () => ({ ok: true, json: async () => ({ id: 'same', version: 2 }) }));
+  app.state.note = { id: 'same', title: '', content: '', version: 3 };
+  await app.selectNote('same');
+  assert.equal(app.state.note.version, 3);
+});
 test('late note response cannot replace a newer selection', async () => {
   const requests = [];
   const {app} = appHarness(() => new Promise(resolve => requests.push(resolve)));

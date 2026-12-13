@@ -212,19 +212,33 @@ export function startWorkspace() {
   /* -------------------------------------------------------------- editor */
 
   var selectionToken = 0;
+  let selectionRequest = null;
+  function invalidateSelection() {
+    selectionToken++;
+    selectionRequest?.abort();
+    selectionRequest = null;
+    return selectionToken;
+  }
+
   function selectNote(id, opts) {
     closeTagPicker();
-    if (writes.saving || hasUnsaved()) return savedThen(function () { return selectNote(id, opts); });
-    var token = ++selectionToken;
+    const token = invalidateSelection();
+    function afterSave() {
+      return savedThen(() => {
+        if (token === selectionToken) return selectNote(id, opts);
+      });
+    }
+    if (writes.saving || writes.history || hasUnsaved()) return afterSave();
     discardSessionDraft(id);
     state.selectedId = id;
     state.preview = false;
     renderList();
-    return api('/notes/' + encodeURIComponent(id)).then(function (note) {
+    const request = new AbortController();
+    selectionRequest = request;
+    return api('/notes/' + encodeURIComponent(id), { signal: request.signal }).then(function (note) {
       if (token !== selectionToken || state.selectedId !== id) return;
-      if (writes.saving || hasUnsaved()) {
-        return savedThen(function () { if (token === selectionToken) return selectNote(id, opts); });
-      }
+      if (writes.saving || writes.history || hasUnsaved()) return afterSave();
+      if (state.note?.id === id && state.note.version > note.version) return;
       state.note = note;
       // 默认视图可在设置里改：auto = AI 笔记/首屏用阅读，edit/preview 强制。
       var mode = String(state.prefs.editorMode || 'auto');
@@ -239,6 +253,8 @@ export function startWorkspace() {
       renderList();
       toast(err.message);
       if (opts && opts.boot) throw err;
+    }).finally(() => {
+      if (selectionRequest === request) selectionRequest = null;
     });
   }
 
@@ -289,7 +305,7 @@ export function startWorkspace() {
   const { newNote, discardSessionDraft, deleteOrRestore, togglePin, setNotePinned, moveNote,
     confirmDeleteNotes, hardDeleteNote, bindBatchActions } = createNoteActions({
     state, writes, window, $, tr, api, hasUnsaved, savedThen, loadMeta, loadStats, metaChanged, reportActionError,
-    nextSelection: () => ++selectionToken, selectionVersion: () => selectionToken,
+    nextSelection: invalidateSelection, selectionVersion: () => selectionToken,
     closeSettings: () => closeSettings(), renderEditor: () => renderEditor(), renderList,
     refreshAll: options => refreshAll(options), toast: (...args) => toast(...args),
     openForm, closeForm, closeCtxMenu
@@ -527,7 +543,7 @@ export function startWorkspace() {
 
   const { navigate, handleShortcut, bindNavigation } = createNavigation({
     state, writes, $, window, closeSettings, settingsOpen, hasUnsaved, savedThen,
-    discardSessionDraft, invalidateSelection: () => { selectionToken++; },
+    discardSessionDraft, invalidateSelection,
     renderLibrary, loadNotes, flushSave, reportActionError, newNote, closeTagPicker,
     contextOpen, closeCtxMenu, closeForm, closeDrawer, closeDialog,
     openNotebookMenu, openTagMenu, openNoteMenu
