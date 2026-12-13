@@ -14,7 +14,7 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}, storage) {
     });
     return elements.get(id);
   }
-  const window = {LNListPerformance:performanceTools,LNI18N:{tr:s=>s},LNReactUI:{renderRegion(el,html){el.innerHTML=html;}}};
+  const window = {LNListPerformance:{...performanceTools, createQueue: () => () => {}},LNI18N:{tr:s=>s},LNReactUI:{renderRegion(el,html){el.innerHTML=html;}}};
   let source = workspaceSource();
   window.localStorage = storage;
   source=source.replace('  init();', `
@@ -23,7 +23,6 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}, storage) {
     openForm = function (options) { window.testApp.form = options; };
     closeForm = function () {};
     refreshAll = function () { return Promise.resolve(); };
-    queueChangeRefresh = function () {};
     window.testApp = {state, selectNote, newNote, flushSave, savedThen, handleChange, refreshChanges, scheduleSave, persistDraft, clearSavedDraft, recoveryDrafts,
       recoverDraft, loadNotes, connectEvents, disconnectEvents, renderPreview, render:renderList, window:renderListWindow};`);
   source += '; startWorkspace();';
