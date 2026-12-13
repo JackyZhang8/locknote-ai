@@ -1,5 +1,6 @@
 import { DEFAULT_PREFS, createWorkspaceState, createListRequests } from './workspace/state.js';
 import { createLibraryTransfers } from './workspace/library-transfers.js';
+import { formatDateLabel } from './workspace/date-label.js';
 import { createNavigation } from './workspace/navigation.js';
 import { createSettings } from './workspace/settings.js';
 import { createWorkspaceEvents } from './workspace/events.js';
@@ -24,7 +25,6 @@ export function startWorkspace() {
   var i18n = window.LNI18N;
   var tr = i18n.tr;
 
-  var DAY = 86400000;
   var LOAD_AHEAD = 260;
   // 侧栏同样分批渲染：几千个标签一次性塞进 DOM 会拖慢首屏并制造超长滚动区。
   var SIDEBAR_PAGE = 60;
@@ -121,26 +121,7 @@ export function startWorkspace() {
   /* --------------------------------------------------------------- format */
 
   function dateLabel(ts) {
-    if (!ts) return '';
-    var d = new Date(ts);
-    if (isNaN(d)) return '';
-    var now = new Date();
-    // Compare local calendar dates, not elapsed 24-hour periods. Mapping each
-    // local date to UTC midnight also avoids 23/25-hour daylight-saving days.
-    var today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-    var date = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
-    var days = Math.round((today - date) / DAY);
-    var time = pad(d.getHours()) + ':' + pad(d.getMinutes());
-    if (days === 0) return tr('今天 ') + time;
-    if (days === 1) return tr('昨天') + ' ' + time;
-    if (days < 0) return fullDate(ts);
-    if (days < 7) return days + tr(' 天前');
-    return (d.getMonth() + 1) + tr('月') + d.getDate() + tr('日');
-  }
-  function pad(n) { return n < 10 ? '0' + n : '' + n; }
-  function fullDate(ts) {
-    var d = new Date(ts);
-    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    return formatDateLabel(ts, tr);
   }
 
   function scopeLabel() {
@@ -423,7 +404,7 @@ export function startWorkspace() {
     return state.note.title !== $('docTitle').value || state.note.content !== $('docBody').value;
   }
 
-  const { persistDraft, clearSavedDraft, recoveryDrafts, recoverDraft, showRecovery } = createDrafts({
+  const { persistDraft, clearSavedDraft, showRecovery } = createDrafts({
     state, writes, $, tr, api, hasUnsaved, window,
     toast: message => toast(message), handleChange: change => handleChange(change)
   });

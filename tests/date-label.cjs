@@ -1,17 +1,18 @@
-const {test}=require('node:test');
+const {test, before}=require('node:test');
 const assert=require('node:assert/strict');
-const vm=require('node:vm');
-const fs=require('node:fs');
-const source=fs.readFileSync('frontend/src/controller.js','utf8');
-const format=source.slice(source.indexOf('  function dateLabel('),source.indexOf('  function scopeLabel('));
+let formatDateLabel;
+before(async () => {
+  ({ formatDateLabel } = await import('../frontend/src/workspace/date-label.js'));
+});
 function label(now,stamp,zone='Asia/Shanghai'){
- process.env.TZ=zone;
- const NativeDate=Date;
- class FixedDate extends NativeDate{
-  constructor(...args){super(...(args.length?args:[now]));}
-  static now(){return new NativeDate(now).getTime();}
- }
- return vm.runInNewContext(format+'; dateLabel(stamp)',{Date:FixedDate,stamp,DAY:86400000,tr:s=>s});
+  const previous = process.env.TZ;
+  try {
+    process.env.TZ = zone;
+    return formatDateLabel(stamp, text => text, new Date(now));
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
 }
 test('yesterday evening is yesterday even when less than 24 hours ago',()=>{
  assert.equal(label('2026-11-15T10:00:00+08:00','2026-11-14T21:11:00+08:00'),'昨天 21:11');

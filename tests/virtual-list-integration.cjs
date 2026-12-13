@@ -4,7 +4,7 @@ const workspaceSource = require('./workspace-source.cjs');
 const vm = require('node:vm');
 const performanceTools = require('./runtime-helper.cjs');
 
-function appHarness(fetch, timers = {setTimeout, clearTimeout}, storage) {
+function appHarness(fetch, timers = {setTimeout, clearTimeout}) {
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) elements.set(id, {
@@ -16,15 +16,14 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}, storage) {
   }
   const window = {LNListPerformance:{...performanceTools, createQueue: () => () => {}},LNI18N:{tr:s=>s},LNReactUI:{renderRegion(el,html){el.innerHTML=html;}}};
   let source = workspaceSource();
-  window.localStorage = storage;
   source=source.replace('  init();', `
     renderEditor = renderLibrary = closeTagPicker = closeSettings = function () {};
     toast = function (message) { window.testApp.message = message; };
     openForm = function (options) { window.testApp.form = options; };
     closeForm = function () {};
     refreshAll = function () { return Promise.resolve(); };
-    window.testApp = {state, selectNote, newNote, flushSave, savedThen, handleChange, refreshChanges, scheduleSave, persistDraft, clearSavedDraft, recoveryDrafts,
-      recoverDraft, loadNotes, connectEvents, disconnectEvents, renderPreview, render:renderList, window:renderListWindow};`);
+    window.testApp = {state, selectNote, newNote, flushSave, savedThen, handleChange, refreshChanges, scheduleSave,
+      loadNotes, renderPreview, render:renderList, window:renderListWindow};`);
   source += '; startWorkspace();';
   vm.runInNewContext(source,{window, fetch, TextEncoder, AbortController, URLSearchParams, document:{getElementById:element,activeElement:null},...timers,console});
   return {app:window.testApp,rows:element('rows'),element,window};
@@ -94,9 +93,12 @@ test('superseded searches abort without resetting the next loading state', async
   await second;
   assert.equal(app.state.loading, false);
 });
-test('workspace subscriptions release once and reconnect on resume', () => {
-  const {app,window,element} = appHarness();
-  element('mcpStatus').classList.remove = () => {};
+test('workspace subscriptions release once and reconnect on resume', async () => {
+  const { createWorkspaceEvents } = await import('../frontend/src/workspace/events.js');
+  const window = { LNListPerformance: performanceTools };
+  const app = createWorkspaceEvents({
+    window, listRequests: { cancel() {} }, $: () => ({ classList: { remove() {} } })
+  });
   let active = 0;
   window.runtime = {EventsOn() { active++; return () => active--; }};
   app.connectEvents(); app.connectEvents();
@@ -158,9 +160,20 @@ test('copying a draft keeps changes written by another window during the request
   await drafts.recoverDraft(drafts.recoveryDrafts()[0], 'copy');
   assert.equal(drafts.recoveryDrafts()[0].content, 'second');
 });
-test('draft recovery isolates libraries and sessions and a late save preserves newer edits', () => {
+async function draftHarness(storage, api) {
+  const { createDrafts } = await import('../frontend/src/workspace/drafts.js');
+  const state = {};
+  const fields = { docTitle: { value: '' }, docBody: { value: '' } };
+  const element = id => fields[id];
+  const drafts = createDrafts({
+    state, api, writes: {}, $: element, tr: text => text, window: { localStorage: storage },
+    hasUnsaved: () => !!state.note && fields.docBody.value !== state.note.content
+  });
+  return { app: { state, ...drafts }, element };
+}
+test('draft recovery isolates libraries and sessions and a late save preserves newer edits', async () => {
   const storage = draftStorage();
-  const {app, element} = appHarness(null, undefined, storage);
+  const {app, element} = await draftHarness(storage);
   app.state.system = {dbPath:'first'};
   const note = app.state.note = {id:'note',title:'',content:'',version:2};
   element('docBody').value = 'first edit';
@@ -168,7 +181,7 @@ test('draft recovery isolates libraries and sessions and a late save preserves n
   element('docBody').value = 'latest';
   app.persistDraft();
   app.clearSavedDraft(note, '', 'first edit');
-  const next = appHarness(null, undefined, storage).app;
+  const {app: next} = await draftHarness(storage);
   next.state.system = {dbPath:'other'};
   assert.equal(next.recoveryDrafts().length, 0);
   next.state.system = app.state.system;
@@ -180,17 +193,17 @@ test('draft recovery isolates libraries and sessions and a late save preserves n
 });
 test('recovery checks the original version and never discards a changed draft', async () => {
   const storage = draftStorage();
-  const prior = appHarness(null, undefined, storage);
+  const prior = await draftHarness(storage);
   prior.app.state.system = {dbPath:'library'};
   prior.app.state.note = {id:'original',title:'',content:'',version:4};
   prior.element('docBody').value = 'recover me';
   prior.app.persistDraft();
   const requests = [];
-  const {app} = appHarness(async (url, init) => {
-    requests.push(JSON.parse(init.body));
-    if (init.method === 'PATCH') return {ok:false,status:409,json:async () => ({error:'changed'})};
-    return {ok:true,json:async () => ({id:'copy'})};
-  }, undefined, storage);
+  const {app} = await draftHarness(storage, async (url, init) => {
+    requests.push(init.body);
+    if (init.method === 'PATCH') throw Object.assign(new Error('changed'), { status: 409 });
+    return {id:'copy'};
+  });
   app.state.system = prior.app.state.system;
   const draft = app.recoveryDrafts()[0];
   await assert.rejects(app.recoverDraft(draft,'restore'), /changed/);
