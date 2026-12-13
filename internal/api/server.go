@@ -1,9 +1,6 @@
 package api
 
 import (
-	"encoding/json"
-	"errors"
-	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -286,54 +283,6 @@ func LocalOnly(addr string) bool {
 		return ip.IsLoopback()
 	}
 	return false
-}
-
-// ---------------------------------------------------------------------------
-// JSON helpers
-// ---------------------------------------------------------------------------
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	enc := json.NewEncoder(w)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(v)
-}
-
-func writeStorageError(w http.ResponseWriter, err error, fallback int) {
-	problem := store.ClassifyStorageError(err)
-	if problem == nil {
-		writeError(w, fallback, err.Error())
-		return
-	}
-	status := http.StatusInternalServerError
-	switch problem.Code {
-	case "RESOURCE_LIMIT":
-		status = http.StatusRequestEntityTooLarge
-	case "DISK_FULL":
-		status = http.StatusInsufficientStorage
-	case "READ_ONLY":
-		status = http.StatusForbidden
-	case "DATABASE_BUSY", "STORAGE_UNAVAILABLE":
-		status = http.StatusServiceUnavailable
-	}
-	writeJSON(w, status, problem)
-}
-
-func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]any{"error": msg})
-}
-
-func decodeJSON(r *http.Request, v any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 16<<20))
-	dec.UseNumber()
-	if err := dec.Decode(v); err != nil {
-		return err
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return errors.New("请求只能包含一个 JSON 值且不能超过 16 MiB")
-	}
-	return nil
 }
 
 // ---------------------------------------------------------------------------

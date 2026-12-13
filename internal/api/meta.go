@@ -23,8 +23,7 @@ func (s *Server) handleCreateNotebook(w http.ResponseWriter, r *http.Request) {
 		Color       string `json:"color"`
 		Icon        string `json:"icon"`
 	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "请求格式不正确")
+	if !readRequest(w, r, &req) {
 		return
 	}
 	nb, created, err := s.store.CreateNotebook(req.Name, req.Icon, req.Color, req.Description)
@@ -50,8 +49,7 @@ func (s *Server) handleUpdateNotebook(w http.ResponseWriter, r *http.Request) {
 		Icon        *string `json:"icon"`
 		Pinned      *bool   `json:"pinned"`
 	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "请求格式不正确")
+	if !readRequest(w, r, &req) {
 		return
 	}
 	nb, err := s.store.UpdateNotebook(r.PathValue("id"), req.Name, req.Icon, req.Color, req.Description, req.Pinned)
@@ -90,8 +88,7 @@ func (s *Server) handleCreateTag(w http.ResponseWriter, r *http.Request) {
 		Name  string `json:"name"`
 		Color string `json:"color"`
 	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "请求格式不正确")
+	if !readRequest(w, r, &req) {
 		return
 	}
 	tag, err := s.store.CreateTag(req.Name, req.Color)
@@ -109,8 +106,7 @@ func (s *Server) handleUpdateTag(w http.ResponseWriter, r *http.Request) {
 		Color  *string `json:"color"`
 		Pinned *bool   `json:"pinned"`
 	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "请求格式不正确")
+	if !readRequest(w, r, &req) {
 		return
 	}
 	tag, err := s.store.UpdateTag(r.PathValue("id"), req.Name, req.Color, req.Pinned)

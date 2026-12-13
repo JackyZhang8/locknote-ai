@@ -75,9 +75,12 @@ type createNoteRequest struct {
 }
 
 func (s *Server) handleCreateNote(w http.ResponseWriter, r *http.Request) {
+	s.createNote(w, r, "web")
+}
+
+func (s *Server) createNote(w http.ResponseWriter, r *http.Request, source string) {
 	var req createNoteRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "请求格式不正确")
+	if !readRequest(w, r, &req) {
 		return
 	}
 	pinned := req.Pinned
@@ -88,7 +91,7 @@ func (s *Server) handleCreateNote(w http.ResponseWriter, r *http.Request) {
 		NotebookID: req.NotebookID,
 		Tags:       req.Tags,
 		Pinned:     &pinned,
-		Source:     "web",
+		Source:     source,
 	})
 	if err != nil {
 		writeStorageError(w, err, http.StatusInternalServerError)
@@ -101,14 +104,17 @@ func (s *Server) handleCreateNote(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUpdateNote(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var patch store.NotePatch
-	if err := decodeJSON(r, &patch); err != nil {
-		writeError(w, http.StatusBadRequest, "请求格式不正确")
+	if !readRequest(w, r, &patch) {
 		return
 	}
 	patch.Source = "web"
 	if r.URL.Query().Get("checkpoint") == "true" {
 		patch.ForceRevision = true
 	}
+	s.updateNote(w, id, patch)
+}
+
+func (s *Server) updateNote(w http.ResponseWriter, id string, patch store.NotePatch) {
 	note, err := s.store.UpdateNote(id, patch)
 	if err != nil {
 		if errors.Is(err, store.ErrVersionConflict) {
@@ -183,8 +189,7 @@ func (s *Server) handleBatchNotes(w http.ResponseWriter, r *http.Request) {
 		Action     string   `json:"action"`
 		NotebookID string   `json:"notebookId"`
 	}
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "请求格式不正确")
+	if !readRequest(w, r, &req) {
 		return
 	}
 	if len(req.IDs) == 0 {
@@ -213,7 +218,10 @@ func (s *Server) handleRestoreRevision(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		ExpectedVersion int `json:"expectedVersion"`
 	}
-	if decodeJSON(r, &input) != nil || input.ExpectedVersion < 1 {
+	if !readRequest(w, r, &input) {
+		return
+	}
+	if input.ExpectedVersion < 1 {
 		writeError(w, http.StatusBadRequest, "恢复必须提供当前 expectedVersion")
 		return
 	}

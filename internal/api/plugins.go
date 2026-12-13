@@ -247,27 +247,14 @@ func (s *Server) handlePluginCreateNote(w http.ResponseWriter, r *http.Request) 
 	if !s.enabledPlugin(w, r) {
 		return
 	}
-	var req createNoteRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "笔记格式无效")
-		return
-	}
-	pinned := req.Pinned
-	note, err := s.store.CreateNote(store.NoteInput{Title: req.Title, Content: req.Content, Notebook: req.Notebook, NotebookID: req.NotebookID, Tags: req.Tags, Pinned: &pinned, Source: "plugin:" + r.PathValue("id")})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	s.Broadcast("note.created", note)
-	writeJSON(w, http.StatusCreated, note)
+	s.createNote(w, r, "plugin:"+r.PathValue("id"))
 }
 func (s *Server) handlePluginUpdateNote(w http.ResponseWriter, r *http.Request) {
 	if !s.enabledPlugin(w, r) {
 		return
 	}
 	var patch store.NotePatch
-	if err := decodeJSON(r, &patch); err != nil {
-		writeError(w, http.StatusBadRequest, "笔记格式无效")
+	if !readRequest(w, r, &patch) {
 		return
 	}
 	if patch.ExpectedVersion == nil {
@@ -276,17 +263,5 @@ func (s *Server) handlePluginUpdateNote(w http.ResponseWriter, r *http.Request) 
 	}
 	patch.Source = "plugin:" + r.PathValue("id")
 	patch.ForceRevision = true
-	note, err := s.store.UpdateNote(r.PathValue("noteId"), patch)
-	if err != nil {
-		status := http.StatusInternalServerError
-		if errors.Is(err, store.ErrNotFound) {
-			status = http.StatusNotFound
-		} else if errors.Is(err, store.ErrVersionConflict) {
-			status = http.StatusConflict
-		}
-		writeError(w, status, err.Error())
-		return
-	}
-	s.Broadcast("note.updated", note)
-	writeJSON(w, http.StatusOK, note)
+	s.updateNote(w, r.PathValue("noteId"), patch)
 }

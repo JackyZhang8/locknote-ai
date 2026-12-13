@@ -62,8 +62,7 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	var payload map[string]any
-	if err := decodeJSON(r, &payload); err != nil {
-		writeError(w, http.StatusBadRequest, "请求格式不正确")
+	if !readRequest(w, r, &payload) {
 		return
 	}
 
@@ -265,8 +264,7 @@ func (s *Server) handleImportMarkdown(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-	} else if err := decodeJSON(r, &payload); err != nil {
-		writeError(w, 400, "请求格式不正确")
+	} else if !readRequest(w, r, &payload) {
 		return
 	}
 	if len(payload.Files) == 0 && len(errs) == 0 {
