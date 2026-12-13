@@ -46,6 +46,24 @@ type Store struct {
 	ftsEnabled      bool
 }
 
+func checkRecoveryFiles(path string) error {
+	info, err := os.Stat(path)
+	if err == nil && info.Size() > 0 {
+		return nil
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if _, err := os.Lstat(path + suffix); err == nil {
+			return fmt.Errorf("主数据库缺失或为空，但存在 %s 文件；已停止初始化，请保留整个数据目录并检查备份", suffix)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
 // Open opens (and creates if needed) the database at path.
 func Open(path string) (*Store, error) {
 	openDone := startup.Stage("startup.database.open")
@@ -73,6 +91,9 @@ func Open(path string) (*Store, error) {
 			_ = lease.Close()
 		}
 	}()
+	if err := checkRecoveryFiles(path); err != nil {
+		return nil, err
+	}
 	dsn := "file:" + path +
 		"?_txlock=immediate&_pragma=busy_timeout(5000)" +
 		"&_pragma=journal_mode(WAL)" +

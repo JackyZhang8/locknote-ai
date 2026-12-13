@@ -3,10 +3,30 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestOpenPreservesOrphanedSQLiteFiles(t *testing.T) {
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		path := filepath.Join(t.TempDir(), "library.db")
+		if err := os.WriteFile(path+suffix, []byte("recover"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if st, err := Open(path); err == nil {
+			st.Close()
+			t.Fatal("initialized over orphan", suffix)
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("created main file", err)
+		}
+		if data, err := os.ReadFile(path + suffix); err != nil || string(data) != "recover" {
+			t.Fatal("changed orphan", err)
+		}
+	}
+}
 
 func TestWriteLimitsRejectWithoutChangingNote(t *testing.T) {
 	st := newTestStore(t)
