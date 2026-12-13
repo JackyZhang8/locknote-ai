@@ -49,6 +49,10 @@
     '重复笔记': 'Duplicate notes',
 
     '正在导入…': 'Importing…',
+    '正在核对导入结果…': 'Checking import results…',
+    '导入结果未知，请刷新核对后再重试': 'Import outcome unknown. Refresh and check before retrying.',
+    '导入文件过大': 'Import file too large',
+    '列表刷新失败，请手动刷新': 'List refresh failed. Refresh manually.',
     '跳过': 'Skipped',
     '失败': 'Failed',
     '选择 Markdown 或 ZIP 文件；本软件导出的文件会从末尾标记还原标题、分类和标签，无标记则按普通 Markdown 导入。': 'Choose Markdown or ZIP files. Locknote restores titles, notebooks, and tags from its metadata footer; files without it are imported as ordinary Markdown.',

@@ -223,28 +223,45 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
   }
 
   var importingFiles = false;
-  function importNoteFiles(files) {
+  async function importNoteFiles(files) {
     if (!files.length || importingFiles) return;
     if (files.some(function (file) { return !/\.(md|markdown|txt|zip)$/i.test(file.name); })) { toast(tr('只支持 Markdown 或 ZIP')); return; }
     importingFiles = true;
-    var form = new FormData();
-    files.forEach(function (file) { form.append('files', file, file.name); });
     $('importPick').disabled = true;
-    $('importStatus').textContent = tr('正在导入…');
-    return fetch('/api/import?atomic=1&duplicates=' + encodeURIComponent($('importDuplicates').value), { method: 'POST', body: form }).then(function (res) {
-      return res.json().then(function (data) { if (!res.ok) throw new Error(data.error || tr('导入失败')); return data; });
-    }).then(function (res) {
-
-      var msg = tr('已导入 ') + res.created + tr(' 篇笔记') + ' · ' + tr('更新') + ' ' + (res.updated || 0) + ' · ' + tr('跳过') + ' ' + res.skipped + ' · ' + tr('失败') + ' ' + (res.errors || []).length;
-      $('importStatus').textContent = msg;
-      toast(msg);
-      return refreshAll({ keepSelection: true });
-    }).then(function () {
+    const status = $('importStatus');
+    let failure = tr('导入失败');
+    try {
+      const form = new FormData();
+      files.forEach(file => form.append('files', file, file.name));
+      status.textContent = tr('正在导入…') + ' ' + files.length + ' · ' + formatBytes(files.reduce((sum, file) => sum + file.size, 0));
+      failure = tr('导入结果未知，请刷新核对后再重试');
+      const response = await fetch('/api/import?atomic=1&duplicates=' + encodeURIComponent($('importDuplicates').value), { method: 'POST', body: form });
+      status.textContent = tr('正在核对导入结果…');
+      if (!response.ok) {
+        if (response.status === 413) failure = tr('导入文件过大');
+        if (response.status === 507) failure = tr('磁盘空间不足，请释放空间后重试。');
+        const detail = await response.json();
+        if (typeof detail?.error === 'string' && detail.error) failure = tr(detail.error);
+        status.textContent = failure;
+        toast(failure);
+        return;
+      }
+      const res = await response.json();
+      if (![res?.created, res?.updated ?? 0, res?.skipped].every(count => Number.isSafeInteger(count) && count >= 0) ||
+          (res.errors != null && !Array.isArray(res.errors))) throw new Error(failure);
+      const msg = tr('已导入 ') + res.created + tr(' 篇笔记') + ' · ' + tr('更新') + ' ' + (res.updated || 0) + ' · ' + tr('跳过') + ' ' + res.skipped + ' · ' + tr('失败') + ' ' + (res.errors || []).length;
+      status.textContent = msg;
+      failure = msg + ' · ' + tr('列表刷新失败，请手动刷新');
+      await refreshAll({ keepSelection: true });
       renderSettingsInfo();
-    }).catch(function (err) {
-      $('importStatus').textContent = tr('导入失败');
-      toast(err.message || tr('导入失败'));
-    }).finally(function () { $('importPick').disabled = false; importingFiles = false; });
+      toast(msg);
+    } catch {
+      status.textContent = failure;
+      toast(failure);
+    } finally {
+      $('importPick').disabled = false;
+      importingFiles = false;
+    }
   }
 
   return { exportBackup, emptyTrashWithProgress, importNoteFiles };

@@ -819,3 +819,16 @@ test('backup reader checks the Go ZIP footer and releases the stream', async () 
     assert.deepEqual(Buffer.concat(writes), body);
   }
 });
+test('import distinguishes unknown outcome, storage rejection and refresh failure', async t => {
+  const {createLibraryTransfers} = await import('../frontend/src/workspace/library-transfers.js');
+  const fields = {importPick:{}, importStatus:{}, importDuplicates:{value:'skip'}};
+  const responses = [new Response('{}'), new Response('', {status:507}), Response.json({created:1, skipped:0})];
+  t.mock.method(globalThis, 'fetch', async () => responses.shift());
+  const transfers = createLibraryTransfers({$:id => fields[id], tr:String, toast() {},
+    refreshAll:async () => { throw Error('offline'); }});
+  for (const expected of [/结果未知/, /磁盘空间不足/, /已导入 1.*刷新失败/]) {
+    await transfers.importNoteFiles([Object.assign(new Blob(['note']), {name:'note.md'})]);
+    assert.match(fields.importStatus.textContent, expected);
+    assert.equal(fields.importPick.disabled, false);
+  }
+});
