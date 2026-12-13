@@ -288,6 +288,8 @@
     /* toasts / dialogs --------------------------------------------------- */
     "请求失败 ": "Request failed ",
     "服务器响应格式无效": "Invalid server response",
+    "请求超时，请重试": "Request timed out. Please try again.",
+    "请求超时，请先确认操作结果再重试": "Request timed out. Check the result before retrying.",
     "已新建笔记": "Note created",
     "请先选择笔记": "Select a note first",
     "请先选择一篇笔记": "Select a note first",

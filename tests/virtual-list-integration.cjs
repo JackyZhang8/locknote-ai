@@ -92,6 +92,21 @@ test('form submissions are single-flight and stale failures cannot change the ne
   assert.equal(element('formConfirm').disabled, false);
   forms.closeForm();
 });
+test('workspace deadlines cover body reads and distinguish cancellation from timeout', async () => {
+  const { createApi } = await import('../frontend/src/workspace/api.js');
+  const api = createApi({ tr: String, fetch: async (url, { signal }) => ({
+    ok: true, status: 200, json: () => new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason));
+    })
+  }) });
+  await assert.rejects(api('/notes', { timeoutMs: 5 }), { name: 'TimeoutError', code: 'request_timeout' });
+  const caller = new AbortController();
+  const pending = api('/notes', { signal: caller.signal });
+  await Promise.resolve();
+  caller.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  await assert.rejects(api('/notes', { signal: caller.signal }), { name: 'AbortError' });
+});
 test('workspace requests preserve HTTP errors and reject malformed success responses', async () => {
   const { createApi } = await import('../frontend/src/workspace/api.js');
   const request = response => createApi({ tr: String, fetch: async () => response })('/notes');
@@ -372,8 +387,9 @@ test('continuous typing keeps a single fixed autosave deadline', async () => {
   assert.equal(timers.get(deadline), 5000);
   assert.equal(timers.size, 2);
   deadline.callback();
-  assert.equal(timers.size, 0);
+  assert.deepEqual([...timers.values()], [120000]);
   await assert.rejects(app.flushSave(), /offline/);
+  assert.equal(timers.size, 0);
 });
 test('refresh retries failed events and ignores stale versions', async () => {
   let attempts = 0;
