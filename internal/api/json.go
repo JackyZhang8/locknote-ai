@@ -28,18 +28,21 @@ func writeStorageError(w http.ResponseWriter, err error, fallback int) {
 		writeError(w, fallback, err.Error())
 		return
 	}
-	status := http.StatusInternalServerError
+	writeJSON(w, storageStatus(problem), problem)
+}
+
+func storageStatus(problem *store.StorageProblem) int {
 	switch problem.Code {
 	case "RESOURCE_LIMIT":
-		status = http.StatusRequestEntityTooLarge
+		return http.StatusRequestEntityTooLarge
 	case "DISK_FULL":
-		status = http.StatusInsufficientStorage
+		return http.StatusInsufficientStorage
 	case "READ_ONLY":
-		status = http.StatusForbidden
+		return http.StatusForbidden
 	case "DATABASE_BUSY", "STORAGE_UNAVAILABLE":
-		status = http.StatusServiceUnavailable
+		return http.StatusServiceUnavailable
 	}
-	writeJSON(w, status, problem)
+	return http.StatusInternalServerError
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {

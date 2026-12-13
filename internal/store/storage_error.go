@@ -24,7 +24,7 @@ func ClassifyStorageError(err error) *StorageProblem {
 	switch {
 	case errors.Is(err, ErrResourceLimit):
 		return &StorageProblem{"RESOURCE_LIMIT", err.Error()}
-	case code == sqlite3.SQLITE_FULL || errors.Is(err, syscall.ENOSPC):
+	case code == sqlite3.SQLITE_FULL || errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT):
 		return &StorageProblem{"DISK_FULL", "磁盘空间不足，请释放空间后重试。"}
 	case code == sqlite3.SQLITE_READONLY || errors.Is(err, syscall.EROFS) || errors.Is(err, os.ErrPermission):
 		return &StorageProblem{"READ_ONLY", "存储位置只读或没有写入权限。"}

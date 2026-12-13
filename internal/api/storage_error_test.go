@@ -54,7 +54,7 @@ func TestStorageErrorResponse(t *testing.T) {
 		status int
 		code   string
 	}{
-		{syscall.ENOSPC, 507, "DISK_FULL"}, {testSQLiteError(13), 507, "DISK_FULL"},
+		{syscall.ENOSPC, 507, "DISK_FULL"}, {syscall.EDQUOT, 507, "DISK_FULL"}, {testSQLiteError(13), 507, "DISK_FULL"},
 		{store.ErrResourceLimit, 413, "RESOURCE_LIMIT"},
 		{testSQLiteError(8), 403, "READ_ONLY"}, {testSQLiteError(517), 503, "DATABASE_BUSY"},
 		{testSQLiteError(26), 500, "DATABASE_CORRUPT"}, {testSQLiteError(10), 503, "STORAGE_UNAVAILABLE"},

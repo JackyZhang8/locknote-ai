@@ -278,6 +278,7 @@ func (s *Server) handleImportMarkdown(w http.ResponseWriter, r *http.Request) {
 
 	created, skipped, updated := 0, 0, 0
 	status := http.StatusOK
+	var failure *store.StorageProblem
 	mode := r.URL.Query().Get("duplicates")
 	var inputs []store.NoteInput
 	for _, f := range payload.Files {
@@ -318,6 +319,12 @@ func (s *Server) handleImportMarkdown(w http.ResponseWriter, r *http.Request) {
 				errs = append(errs, "导入已取消，已提交的笔记已保留")
 				break
 			}
+			if problem := store.ClassifyStorageError(err); problem != nil && problem.Code != "RESOURCE_LIMIT" {
+				failure = problem
+				status = storageStatus(problem)
+				errs = append(errs, fmt.Sprintf("%s: %s", f.Name, problem.Message))
+				break
+			}
 			errs = append(errs, fmt.Sprintf("%s: %v", f.Name, err))
 			continue
 		}
@@ -343,9 +350,13 @@ func (s *Server) handleImportMarkdown(w http.ResponseWriter, r *http.Request) {
 	if created+updated > 0 {
 		s.publishEvent(Event{Type: "notes.imported"})
 	}
-	writeJSON(w, status, map[string]any{
+	result := map[string]any{
 		"created": created, "updated": updated, "skipped": skipped, "errors": errs,
-	})
+	}
+	if failure != nil {
+		result["code"], result["error"] = failure.Code, failure.Message
+	}
+	writeJSON(w, status, result)
 }
 
 // Only the versioned footer produced by Locknote is interpreted as metadata.
@@ -418,6 +429,9 @@ func (s *Server) emptyTrashProgress(ctx context.Context, ids []string,
 			}
 			if !errors.Is(err, store.ErrNotFound) {
 				state.Error = err.Error()
+				if problem := store.ClassifyStorageError(err); problem != nil {
+					state.Error = problem.Message
+				}
 				return state
 			}
 		} else {

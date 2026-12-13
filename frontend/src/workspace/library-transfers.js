@@ -120,8 +120,8 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
     var metaEl = $('trashMeta');
     var cancelBtn = $('trashCancel');
     var controller = typeof AbortController === 'function' ? new AbortController() : null;
-    var cancelled = false, closed = false, finished = false, failed = false;
-    var deleted = 0, total = 0;
+    var cancelled = false, closed = false, finished = false, failure = '';
+    var deleted = 0, total = 0, remaining = 0;
 
     function close() {
       if (closed) return;
@@ -146,7 +146,7 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
       if (controller) controller.abort();
       close();
       toast(fmt('已取消 · 已清理 {0} 篇，剩余 {1} 篇仍在回收站',
-        deleted, Math.max(0, total - deleted)));
+        deleted, remaining));
       // 服务端可能还在收尾当前这一篇，稍等再刷新列表。
       setTimeout(syncAfterTrash, 300);
     }
@@ -156,9 +156,10 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
       try { p = JSON.parse(line); } catch (e) { return; }
       if (typeof p.total === 'number') total = p.total;
       if (typeof p.deleted === 'number') deleted = p.deleted;
-      if (p.error) failed = true;
-      if (p.done) finished = true;
-      if (p.cancelled) cancelled = true;
+      remaining = p.remaining == null ? Math.max(0, total - deleted) : p.remaining;
+      if (p.error) failure = tr(p.error);
+      if (p.done && remaining === 0) finished = true;
+      if (p.cancelled) failure = tr('已停止');
       var text = p.error ? p.error
         : p.done ? tr('回收站已清空')
         : p.cancelled ? tr('已停止')
@@ -203,12 +204,11 @@ export function createLibraryTransfers({ $, tr, fmt, toast, refreshAll, renderSe
       return readStream(res);
     }).then(function () {
       if (cancelled) return;
-      if (failed) {
+      if (failure || !finished) {
         close();
-        toast(tr('清空回收站失败'));
+        toast(failure || tr('清空回收站失败'));
         return syncAfterTrash();
       }
-      finished = true;
       progress(deleted, total || deleted, tr('回收站已清空'));
       bar.classList.add('done');
       toast(fmt('回收站已清空 · 共清理 {0} 篇', deleted));

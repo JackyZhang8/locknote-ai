@@ -151,6 +151,24 @@ test('library transfers reject unsupported files before requesting a write', asy
   await transfers.importNoteFiles([{name:'sample.pdf'}]);
   assert.deepEqual(notices, ['只支持 Markdown 或 ZIP']);
 });
+test('trash cleanup requires a terminal record and surfaces storage errors', async t => {
+  const {createLibraryTransfers} = await import('../frontend/src/workspace/library-transfers.js');
+  const messages = [], responses = [
+    '{"total":3,"deleted":1,"remaining":2}\n',
+    '{"total":3,"deleted":1,"remaining":2,"error":"磁盘空间不足，请释放空间后重试。"}\n',
+    '{"cancelled":true}\n'
+  ];
+  let refreshed = 0;
+  t.mock.method(globalThis, 'fetch', async () => new Response(responses.shift()));
+  const transfers = createLibraryTransfers({
+    $:() => ({style:{}, classList:{add() {}, remove() {}}, addEventListener() {}, removeEventListener() {}}),
+    tr:String, fmt:String, toast:message => messages.push(message), renderSettingsInfo() {},
+    refreshAll:async () => { refreshed++; }
+  });
+  for (let index = 0; index < 3; index++) await transfers.emptyTrashWithProgress();
+  assert.deepEqual(messages, ['清空回收站失败', '磁盘空间不足，请释放空间后重试。', '已停止']);
+  assert.equal(refreshed, 3);
+});
 test('a failed import unlocks retry and only a successful batch refreshes the workspace', async t => {
   const {createLibraryTransfers} = await import('../frontend/src/workspace/library-transfers.js');
   const fields = {importPick:{}, importStatus:{}, importDuplicates:{value:'replace'}};
