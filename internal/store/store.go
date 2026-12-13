@@ -659,10 +659,19 @@ func (s *Store) GetStats() (Stats, error) {
 }
 
 func (s *Store) GetStatsContext(ctx context.Context) (Stats, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return Stats{}, err
+	}
+	defer tx.Rollback()
+	return readStats(ctx, tx)
+}
+
+func readStats(ctx context.Context, tx *sql.Tx) (Stats, error) {
 	var st Stats
 	var last string
 	var unclassified int
-	row := s.db.QueryRowContext(ctx, `SELECT
+	row := tx.QueryRowContext(ctx, `SELECT
 		COALESCE(SUM(CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN deleted_at IS NULL AND pinned = 1 THEN 1 ELSE 0 END), 0),
@@ -683,7 +692,7 @@ func (s *Store) GetStatsContext(ctx context.Context) (Stats, error) {
 	// uncategorised bucket still needs a COUNT, and it is covered by
 	// idx_notes_notebook_list.
 	var err error
-	st.ByNotebook, err = s.countItems(ctx, `
+	st.ByNotebook, err = countItems(ctx, tx, `
 		SELECT name AS label, note_count AS c FROM notebooks WHERE note_count > 0`)
 	if err != nil {
 		return Stats{}, err
@@ -698,7 +707,7 @@ func (s *Store) GetStatsContext(ctx context.Context) (Stats, error) {
 		return st.ByNotebook[i].Label < st.ByNotebook[j].Label
 	})
 
-	st.BySource, err = s.countItems(ctx, `
+	st.BySource, err = countItems(ctx, tx, `
 		SELECT source, COUNT(*) FROM notes WHERE deleted_at IS NULL GROUP BY source ORDER BY 2 DESC`)
 	if err != nil {
 		return Stats{}, err
@@ -710,8 +719,8 @@ func (s *Store) GetStatsContext(ctx context.Context) (Stats, error) {
 	return st, nil
 }
 
-func (s *Store) countItems(ctx context.Context, query string) ([]CountItem, error) {
-	rows, err := s.db.QueryContext(ctx, query)
+func countItems(ctx context.Context, tx *sql.Tx, query string) ([]CountItem, error) {
+	rows, err := tx.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}

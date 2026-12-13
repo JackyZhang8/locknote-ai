@@ -226,3 +226,37 @@ func TestPageTagsUsePinnedSnapshot(t *testing.T) {
 		t.Fatal(tags, err)
 	}
 }
+func TestStatsGroupsUsePinnedSnapshot(t *testing.T) {
+	reader := newTestStore(t)
+	writer, err := Open(reader.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { writer.Close() })
+	ctx := context.Background()
+	tx, err := reader.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	var before int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM notes`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.CreateNote(NoteInput{Title: "late", Notebook: "late", Source: "late"}); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := readStats(ctx, tx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, groups := range [][]CountItem{stats.ByNotebook, stats.BySource} {
+		total := 0
+		for _, group := range groups {
+			total += group.Count
+		}
+		if total != before || stats.Notes != before {
+			t.Fatal(stats)
+		}
+	}
+}
