@@ -15,6 +15,27 @@ import (
 	"locknote-mcp/internal/store"
 )
 
+func TestLibraryJobRejectsOverlapAndReleasesSlot(t *testing.T) {
+	server := settingsServer(t)
+	calls := 0
+	job := server.libraryJob(func(w http.ResponseWriter, r *http.Request) { calls++; w.WriteHeader(204) })
+	req := httptest.NewRequest("POST", "/api/import", nil)
+	server.libraryJob(func(w http.ResponseWriter, r *http.Request) {
+		response := httptest.NewRecorder()
+		job(response, r)
+		if response.Code != 429 || response.Header().Get("Retry-After") == "" {
+			t.Fatal(response.Code)
+		}
+	})(httptest.NewRecorder(), req)
+	ctx, cancel := context.WithCancel(req.Context())
+	cancel()
+	job(httptest.NewRecorder(), req.WithContext(ctx))
+	job(httptest.NewRecorder(), req)
+	if calls != 1 {
+		t.Fatal(calls)
+	}
+}
+
 func settingsServer(t *testing.T) *Server {
 	t.Helper()
 	st, err := store.Open(t.TempDir() + "/test.db")

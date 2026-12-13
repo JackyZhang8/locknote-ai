@@ -105,7 +105,7 @@ func (s *Server) readResource(ctx context.Context, req *Request) (any, *RPCError
 	contents := []ResourceContent{}
 	switch head {
 	case "recent":
-		notes, _, err := s.Store.ListNotes(store.ListFilter{Scope: "all", Sort: "updated", Limit: 20})
+		notes, _, err := s.Store.ListNotesContext(ctx, store.ListFilter{Scope: "all", Sort: "updated", Limit: 20})
 		if err != nil {
 			return nil, NewError(CodeInternalError, "%v", err)
 		}
@@ -141,7 +141,7 @@ func (s *Server) readResource(ctx context.Context, req *Request) (any, *RPCError
 		if err != nil {
 			return nil, NewError(CodeInvalidParams, "notebook not found: %s", rest)
 		}
-		notes, _, err := s.Store.ListNotes(store.ListFilter{Scope: "notebook", NotebookID: nb.ID, Sort: "updated", Limit: 200})
+		notes, _, err := s.Store.ListNotesContext(ctx, store.ListFilter{Scope: "notebook", NotebookID: nb.ID, Sort: "updated", Limit: 200})
 		if err != nil {
 			return nil, NewError(CodeInternalError, "%v", err)
 		}
@@ -151,7 +151,7 @@ func (s *Server) readResource(ctx context.Context, req *Request) (any, *RPCError
 		if rest == "" {
 			return nil, NewError(CodeInvalidParams, "tag name is required: locknote://tag/{name}")
 		}
-		notes, _, err := s.Store.ListNotes(store.ListFilter{Scope: "tag", Tag: rest, Sort: "updated", Limit: 200})
+		notes, _, err := s.Store.ListNotesContext(ctx, store.ListFilter{Scope: "tag", Tag: rest, Sort: "updated", Limit: 200})
 		if err != nil {
 			return nil, NewError(CodeInternalError, "%v", err)
 		}

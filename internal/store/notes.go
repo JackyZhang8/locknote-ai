@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"sort"
@@ -502,6 +503,10 @@ func findNoteByTitle(db noteReader, title, notebook string) (*Note, error) {
 
 // ListNotes returns notes matching the filter plus the total row count.
 func (s *Store) ListNotes(f ListFilter) ([]*Note, int, error) {
+	return s.ListNotesContext(context.Background(), f)
+}
+
+func (s *Store) ListNotesContext(ctx context.Context, f ListFilter) ([]*Note, int, error) {
 	if f.Limit <= 0 {
 		f.Limit = 50
 	}
@@ -579,7 +584,7 @@ func (s *Store) ListNotes(f ListFilter) ([]*Note, int, error) {
 	// The count never references notebooks (all predicates are on n), so drop
 	// the LEFT JOIN and let SQLite answer it from a covering index alone.
 	var total int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM notes n`+clause, args...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM notes n`+clause, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
@@ -603,7 +608,7 @@ func (s *Store) ListNotes(f ListFilter) ([]*Note, int, error) {
 	q := projection + clause + " ORDER BY n.pinned DESC, " + order + " LIMIT ? OFFSET ?"
 	args = append(args, f.Limit, f.Offset)
 
-	rows, err := s.db.Query(q, args...)
+	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -636,7 +641,7 @@ func (s *Store) ListNotes(f ListFilter) ([]*Note, int, error) {
 		return nil, 0, err
 	}
 
-	tagMap, err := s.tagsForNotes(ids)
+	tagMap, err := s.tagsForNotes(ctx, ids)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -683,7 +688,7 @@ func (s *Store) AllLiveNotes() ([]*Note, error) {
 		if end > len(ids) {
 			end = len(ids)
 		}
-		tagMap, err := s.tagsForNotes(ids[start:end])
+		tagMap, err := s.tagsForNotes(context.Background(), ids[start:end])
 		if err != nil {
 			return nil, err
 		}
@@ -994,7 +999,7 @@ func noteTags(db noteReader, noteID string) ([]string, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) tagsForNotes(ids []string) (map[string][]string, error) {
+func (s *Store) tagsForNotes(ctx context.Context, ids []string) (map[string][]string, error) {
 	out := map[string][]string{}
 	if len(ids) == 0 {
 		return out, nil
@@ -1004,7 +1009,7 @@ func (s *Store) tagsForNotes(ids []string) (map[string][]string, error) {
 	for i, id := range ids {
 		args[i] = id
 	}
-	rows, err := s.db.Query(`SELECT nt.note_id, t.name FROM note_tags nt JOIN tags t ON t.id = nt.tag_id
+	rows, err := s.db.QueryContext(ctx, `SELECT nt.note_id, t.name FROM note_tags nt JOIN tags t ON t.id = nt.tag_id
 		WHERE nt.note_id IN (`+placeholders+`) ORDER BY t.name`, args...)
 	if err != nil {
 		return nil, err

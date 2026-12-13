@@ -37,13 +37,14 @@ type Config struct {
 
 // Server serves both the web UI and the JSON API.
 type Server struct {
-	cfg        Config
-	store      *store.Store
-	mcp        *mcp.Server
-	hub        *Hub
-	startedAt  time.Time
-	marketOnce sync.Once
-	market     *plugins.Marketplace
+	cfg          Config
+	store        *store.Store
+	mcp          *mcp.Server
+	hub          *Hub
+	startedAt    time.Time
+	marketOnce   sync.Once
+	market       *plugins.Marketplace
+	libraryJobMu sync.Mutex
 }
 
 // New creates the API server.
@@ -110,6 +111,22 @@ func (s *Server) publishEvent(event Event) {
 	}
 }
 
+func (s *Server) libraryJob(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Context().Err() != nil {
+			writeError(w, http.StatusRequestTimeout, "请求已取消")
+			return
+		}
+		if !s.libraryJobMu.TryLock() {
+			w.Header().Set("Retry-After", "3")
+			writeError(w, http.StatusTooManyRequests, "整库任务正在执行，请稍后重试")
+			return
+		}
+		defer s.libraryJobMu.Unlock()
+		next(w, r)
+	}
+}
+
 // Handler builds the full mux.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -148,11 +165,11 @@ func (s *Server) Handler() http.Handler {
 	// --- preferences / data management ------------------------------------
 	mux.HandleFunc("GET /api/settings", s.handleGetSettings)
 	mux.HandleFunc("PUT /api/settings", s.handlePutSettings)
-	mux.HandleFunc("GET /api/export", s.handleExportAll)
-	mux.HandleFunc("POST /api/backup", s.handleBackup)
-	mux.HandleFunc("POST /api/import", s.handleImportMarkdown)
-	mux.HandleFunc("POST /api/trash/empty", s.handleEmptyTrash)
-	mux.HandleFunc("POST /api/trash/empty-stream", s.handleEmptyTrashStream)
+	mux.HandleFunc("GET /api/export", s.libraryJob(s.handleExportAll))
+	mux.HandleFunc("POST /api/backup", s.libraryJob(s.handleBackup))
+	mux.HandleFunc("POST /api/import", s.libraryJob(s.handleImportMarkdown))
+	mux.HandleFunc("POST /api/trash/empty", s.libraryJob(s.handleEmptyTrash))
+	mux.HandleFunc("POST /api/trash/empty-stream", s.libraryJob(s.handleEmptyTrashStream))
 
 	// --- desktop plugins ---------------------------------------------------
 	mux.HandleFunc("GET /api/plugins", s.handlePlugins)

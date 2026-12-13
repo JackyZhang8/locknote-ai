@@ -603,7 +603,7 @@ func (s *Server) handleListNotes(tc *Context, args map[string]any) ToolResult {
 		f.Scope = "all"
 	}
 
-	notes, total, err := tc.Store.ListNotes(f)
+	notes, total, err := tc.Store.ListNotesContext(tc.Ctx, f)
 	if err != nil {
 		return errorResult("查询失败：%v", err)
 	}
@@ -633,7 +633,7 @@ func (s *Server) handleSearchNotes(tc *Context, args map[string]any) ToolResult 
 			f.NotebookID = nb.ID
 		}
 	}
-	notes, total, err := tc.Store.ListNotes(f)
+	notes, total, err := tc.Store.ListNotesContext(tc.Ctx, f)
 	if err != nil {
 		return errorResult("搜索失败：%v", err)
 	}
@@ -705,7 +705,7 @@ func (s *Server) handleOverview(tc *Context, _ map[string]any) ToolResult {
 	}
 	nbs, _ := tc.Store.ListNotebooks()
 	tags, _ := tc.Store.ListTags()
-	recent, _, _ := tc.Store.ListNotes(store.ListFilter{Scope: "all", Sort: "updated", Limit: 8})
+	recent, _, _ := tc.Store.ListNotesContext(tc.Ctx, store.ListFilter{Scope: "all", Sort: "updated", Limit: 8})
 	activity, _ := tc.Store.Activity(8)
 
 	var b strings.Builder

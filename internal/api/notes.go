@@ -38,7 +38,7 @@ func (s *Server) handleListNotes(w http.ResponseWriter, r *http.Request) {
 		f.Scope = "all"
 	}
 
-	notes, total, err := s.store.ListNotes(f)
+	notes, total, err := s.store.ListNotesContext(r.Context(), f)
 	if err != nil {
 		writeStorageError(w, err, http.StatusInternalServerError)
 		return

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"os"
@@ -389,6 +390,20 @@ func TestUpsertByExternalID(t *testing.T) {
 	}
 	if !strings.Contains(third.Content, "v2") || !strings.Contains(third.Content, "v3") {
 		t.Errorf("append should keep both bodies, got %q", third.Content)
+	}
+}
+
+func TestCanceledListDoesNotWaitForConnection(t *testing.T) {
+	st := newTestStore(t)
+	tx, err := st.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, _, err := st.ListNotesContext(ctx, ListFilter{Query: "search"}); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
 }
 
