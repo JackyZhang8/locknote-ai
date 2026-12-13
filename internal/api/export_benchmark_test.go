@@ -2,10 +2,14 @@ package api
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
+	"net/http/httptest"
 	"path/filepath"
 	"runtime"
 	"sync/atomic"
@@ -71,52 +75,56 @@ func BenchmarkExportPipeline(b *testing.B) {
 	if err := tx.Commit(); err != nil {
 		b.Fatal(err)
 	}
-	measure := func(b *testing.B, run func() error) {
-		b.ReportAllocs()
-		var peak uint64
-		for i := 0; i < b.N; i++ {
-			b.StopTimer()
-			runtime.GC()
-			var before runtime.MemStats
-			runtime.ReadMemStats(&before)
-			var high atomic.Uint64
-			high.Store(before.HeapAlloc)
-			done := make(chan struct{})
-			joined := make(chan struct{})
-			go func() {
-				defer close(joined)
-				ticker := time.NewTicker(2 * time.Millisecond)
-				defer ticker.Stop()
-				for {
-					select {
-					case <-done:
-						return
-					case <-ticker.C:
-						var m runtime.MemStats
-						runtime.ReadMemStats(&m)
-						if m.HeapAlloc > high.Load() {
-							high.Store(m.HeapAlloc)
-						}
+	benchmarkExportModes(b, st)
+}
+
+func measureTransferHeap(b *testing.B, run func() error) {
+	b.ReportAllocs()
+	var peak uint64
+	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		runtime.GC()
+		var before runtime.MemStats
+		runtime.ReadMemStats(&before)
+		var high atomic.Uint64
+		high.Store(before.HeapAlloc)
+		done := make(chan struct{})
+		joined := make(chan struct{})
+		go func() {
+			defer close(joined)
+			ticker := time.NewTicker(2 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-done:
+					return
+				case <-ticker.C:
+					var m runtime.MemStats
+					runtime.ReadMemStats(&m)
+					if m.HeapAlloc > high.Load() {
+						high.Store(m.HeapAlloc)
 					}
 				}
-			}()
-			b.StartTimer()
-			err := run()
-			b.StopTimer()
-			close(done)
-			<-joined
-			if err != nil {
-				b.Fatal(err)
 			}
-			delta := high.Load() - before.HeapAlloc
-			if delta > peak {
-				peak = delta
-			}
+		}()
+		b.StartTimer()
+		err := run()
+		b.StopTimer()
+		close(done)
+		<-joined
+		if err != nil {
+			b.Fatal(err)
 		}
-		b.ReportMetric(float64(peak)/(1<<20), "MiB-heap-peak")
+		delta := high.Load() - before.HeapAlloc
+		if delta > peak {
+			peak = delta
+		}
 	}
+	b.ReportMetric(float64(peak)/(1<<20), "MiB-heap-peak")
+}
+func benchmarkExportModes(b *testing.B, st *store.Store) {
 	b.Run("all-bodies-loaded", func(b *testing.B) {
-		measure(b, func() error {
+		measureTransferHeap(b, func() error {
 			notes, err := st.AllLiveNotes()
 			if err != nil {
 				return err
@@ -131,7 +139,7 @@ func BenchmarkExportPipeline(b *testing.B) {
 		})
 	})
 	b.Run("bounded-snapshot-pipeline", func(b *testing.B) {
-		measure(b, func() error {
+		measureTransferHeap(b, func() error {
 			snapshot, err := st.OpenNoteExport(context.Background())
 			if err != nil {
 				return err
@@ -139,5 +147,49 @@ func BenchmarkExportPipeline(b *testing.B) {
 			defer snapshot.Close()
 			return streamMarkdownZIP(context.Background(), io.Discard, snapshot.Count, snapshot.NextBatch)
 		})
+	})
+}
+func BenchmarkAtomicZIPImport(b *testing.B) {
+	st, err := store.Open(filepath.Join(b.TempDir(), "import.db"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { st.Close() })
+	server := New(Config{Store: st})
+	var payload bytes.Buffer
+	form := multipart.NewWriter(&payload)
+	part, err := form.CreateFormFile("files", "synthetic.zip")
+	if err != nil {
+		b.Fatal(err)
+	}
+	archive := zip.NewWriter(part)
+	body := bytes.Repeat([]byte("synthetic notes\n"), 4096)
+	for index := range 128 {
+		entry, err := archive.Create(fmt.Sprintf("note-%04d.md", index))
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err := entry.Write(body); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		b.Fatal(err)
+	}
+	if err := form.Close(); err != nil {
+		b.Fatal(err)
+	}
+	b.SetBytes(int64(len(body) * 128))
+	b.ResetTimer()
+	measureTransferHeap(b, func() error {
+		req := httptest.NewRequest("POST", "/api/import?atomic=1&duplicates=copy", bytes.NewReader(payload.Bytes()))
+		req.Header.Set("Content-Type", form.FormDataContentType())
+		result := httptest.NewRecorder()
+		server.handleImportMarkdown(result, req)
+		var counts struct{ Created int }
+		if result.Code != 200 || json.Unmarshal(result.Body.Bytes(), &counts) != nil || counts.Created != 128 {
+			return fmt.Errorf("import: %d %s", result.Code, result.Body)
+		}
+		return nil
 	})
 }
