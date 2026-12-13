@@ -684,11 +684,12 @@ test('disconnect invalidates old desktop callbacks and pending detail responses'
   const { createWorkspaceEvents } = await import('../frontend/src/workspace/events.js');
   const subscriptions = [];
   const state = { selectedId: 'n', note: { id: 'n', version: 1 } };
+  let readSignal;
   let finish, queued = 0;
   const events = createWorkspaceEvents({
     state, writes: {}, listRequests: { cancel() {} }, selectionVersion: () => 1,
     hasUnsaved: () => false, refreshAll: async () => {}, renderEditor: assert.fail,
-    api: () => new Promise(resolve => { finish = resolve; }),
+    api: (_, options) => new Promise(resolve => { readSignal = options.signal; finish = resolve; }),
     $: () => ({ classList: { remove() {} } }),
     window: {
       runtime: { EventsOn(name, callback) { subscriptions.push(callback); return () => {}; } },
@@ -700,6 +701,7 @@ test('disconnect invalidates old desktop callbacks and pending detail responses'
   const pending = events.refreshChanges();
   await Promise.resolve();
   events.disconnectEvents();
+  assert.equal(readSignal.aborted, true);
   events.connectEvents();
   subscriptions[0]({ type: 'library.changed' });
   assert.equal(queued, 1);
@@ -908,4 +910,20 @@ test('desktop subscriptions stay single even when the bridge returns no disposer
   events.connectEvents();
   callbacks.forEach(callback => callback({type:'library.changed'}));
   assert.deepEqual([callbacks.length, queued, cancelled], [1, 1, 1]);
+});
+test('cancelled preference reads never restore defaults or apply stale settings', async () => {
+  const {createSettings} = await import('../frontend/src/workspace/settings.js');
+  for (const fail of [false, true]) {
+    const state = {prefs:{theme:'dark'}};
+    const controller = new AbortController();
+    const settings = createSettings({state, i18n:{applyPrefs:assert.fail}, api:async (_, options) => {
+      assert.equal(options.signal, controller.signal);
+      if (fail) throw Error('aborted');
+      return {settings:{theme:'green'}};
+    }});
+    const pending = settings.loadSettings(true, controller.signal);
+    controller.abort();
+    await pending;
+    assert.equal(state.prefs.theme, 'dark');
+  }
 });

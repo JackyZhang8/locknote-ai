@@ -2,13 +2,15 @@ export function createSettings({
   state, writes, $, tr, i18n, esc, DEFAULT_PREFS, api, toast, hasUnsaved, savedThen, closeDrawer,
   renderLibrary, renderEditor, renderList, loadSystem, loadActivity, copyText
 }) {
-  function loadSettings(apply) {
-    return api('/settings').then(function (res) {
+  function loadSettings(apply, signal = undefined) {
+    return api('/settings', { signal }).then(function (res) {
+      if (signal?.aborted) return;
       state.prefs = Object.assign({}, DEFAULT_PREFS, res.settings || {});
       if (apply !== false) i18n.applyPrefs(state.prefs);
       syncSettingControls();
       return state.prefs;
     }).catch(function () {
+      if (signal?.aborted) return;
       // An older binary without /api/settings still runs with defaults.
       state.prefs = Object.assign({}, DEFAULT_PREFS);
       if (apply !== false) i18n.applyPrefs(state.prefs);

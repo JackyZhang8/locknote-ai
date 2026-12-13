@@ -12,6 +12,7 @@ export function createWorkspaceEvents({
   var retryDelay = 1000;
   let paused = false;
   let generation = 0;
+  let reads = new AbortController();
   var queueChangeRefresh = window.LNListPerformance.createQueue(refreshChanges);
   function retryChangesLater() {
     if (paused || refreshRetry !== null) return;
@@ -45,7 +46,7 @@ export function createWorkspaceEvents({
       var selected = state.note && state.note.id;
       var token = selectionVersion();
       if (selected && (imported || ids.has(selected))) {
-        return api('/notes/' + selected).then(function (note) {
+        return api('/notes/' + selected, { signal: reads.signal }).then(function (note) {
           if (generation !== current) return;
           if (token === selectionVersion() && state.selectedId === selected && state.note && state.note.id === selected &&
               state.note.version <= note.version && !hasUnsaved() && !writes.saving && !writes.external) {
@@ -82,10 +83,12 @@ export function createWorkspaceEvents({
   }
 
   function handleChange(data) {
+    if (paused) return;
     if (data.noteId) pendingPluginChanges.set(data.noteId, data);
     if (data.type === 'token.changed') { loadSystem(); return; }
     if (data.type === 'settings.changed') {
-      loadSettings(true).then(function () { refreshLanguage(); });
+      const signal = reads.signal;
+      loadSettings(true, signal).then(function () { if (!signal.aborted) refreshLanguage(); });
       return;
     }
     if (data.noteId) changedNoteIds.add(data.noteId);
@@ -100,6 +103,7 @@ export function createWorkspaceEvents({
     if (paused) return;
     paused = true;
     generation++;
+    reads.abort();
     queueChangeRefresh.cancel?.();
     const stop = stopEvents;
     stopEvents = null;
@@ -110,6 +114,7 @@ export function createWorkspaceEvents({
   }
 
   function connectEvents() {
+    if (paused) reads = new AbortController();
     paused = false;
     if (stopEvents || permanentBridge) return;
     const current = generation;
