@@ -44,6 +44,7 @@ test('workspace resumes once from the page cache and releases desktop resources 
   lifecycle.start();
   lifecycle.start();
   lifecycle.ready();
+  lifecycle.ready();
   send('pagehide', true);
   send('pageshow', true);
   send('pageshow', true);

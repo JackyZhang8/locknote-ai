@@ -895,3 +895,17 @@ test('export rejects duplicate requests and allows retry after truncated fallbac
   assert.equal(fetchMock.mock.callCount(), 2);
   assert.deepEqual(messages, Array(2).fill('备份文件不完整，请重新导出'));
 });
+test('desktop subscriptions stay single even when the bridge returns no disposer', async () => {
+  const {createWorkspaceEvents} = await import('../frontend/src/workspace/events.js');
+  const callbacks = [];
+  let queued = 0, cancelled = 0;
+  const events = createWorkspaceEvents({
+    window:{runtime:{EventsOn(name, callback) { callbacks.push(callback); }}, LNListPerformance:{createQueue:() => () => { queued++; }}},
+    listRequests:{cancel() { cancelled++; }}, $:() => ({classList:{remove() {}}})
+  });
+  events.connectEvents(); events.connectEvents();
+  events.disconnectEvents(); events.disconnectEvents();
+  events.connectEvents();
+  callbacks.forEach(callback => callback({type:'library.changed'}));
+  assert.deepEqual([callbacks.length, queued, cancelled], [1, 1, 1]);
+});

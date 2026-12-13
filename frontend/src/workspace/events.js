@@ -95,26 +95,31 @@ export function createWorkspaceEvents({
   }
 
   var stopEvents = null;
+  let permanentBridge = false;
   function disconnectEvents() {
+    if (paused) return;
     paused = true;
     generation++;
     queueChangeRefresh.cancel?.();
-    if (stopEvents) stopEvents();
+    const stop = stopEvents;
     stopEvents = null;
     clearTimeout(refreshRetry);
     refreshRetry = null;
     listRequests.cancel();
+    stop?.();
   }
 
   function connectEvents() {
     paused = false;
-    if (stopEvents) return;
+    if (stopEvents || permanentBridge) return;
     const current = generation;
     if (window.runtime && window.runtime.EventsOn) {
       $('mcpStatus').classList.remove('offline');
-      stopEvents = window.runtime.EventsOn('locknote:change', function (data) {
-        if (current === generation && data) handleChange(data);
+      const unsubscribe = window.runtime.EventsOn('locknote:change', function (data) {
+        if (!paused && (permanentBridge || current === generation) && typeof data?.type === 'string') handleChange(data);
       });
+      if (typeof unsubscribe === 'function') stopEvents = unsubscribe;
+      else permanentBridge = true;
       return;
     }
     if (!window.EventSource) return;
