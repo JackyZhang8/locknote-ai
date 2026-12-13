@@ -28,6 +28,25 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}) {
   vm.runInNewContext(source,{window, fetch, TextEncoder, AbortController, URLSearchParams, document:{getElementById:element,activeElement:null},...timers,console});
   return {app:window.testApp,rows:element('rows'),element,window};
 }
+test('opening activity requests once and ignores older results', async () => {
+  const { createMcpDrawer } = await import('../frontend/src/workspace/mcp-drawer.js');
+  const pending = [], rendered = [];
+  const drawer = createMcpDrawer({
+    state: {}, tr: String, esc: String, dateLabel: String,
+    $: () => ({ children: [], classList: { toggle() {}, add() {} } }),
+    window: { LNReactUI: { renderRegion: (node, html) => rendered.push(html) } },
+    api: () => new Promise(resolve => pending.push(resolve))
+  });
+  const first = drawer.openDrawer('activity');
+  assert.equal(pending.length, 1);
+  const second = drawer.loadActivity();
+  pending[1]({ activity: [{ kind: 'note.created', noteTitle: 'new' }] });
+  await second;
+  pending[0]({ activity: [] });
+  await first;
+  assert.equal(rendered.length, 1);
+  assert.match(rendered[0], /new/);
+});
 test('form submissions are single-flight and stale failures cannot change the next dialog', async () => {
   const { createForms } = await import('../frontend/src/workspace/forms.js');
   const fields = new Map();
