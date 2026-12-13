@@ -1141,3 +1141,28 @@ func TestMigrateV1AddsPinnedColumns(t *testing.T) {
 		t.Fatalf("second migration should be idempotent: %v", err)
 	}
 }
+func TestSeedRollsBackTogether(t *testing.T) {
+	st := newCleanV3Store(t)
+	if _, err := st.db.Exec(`DELETE FROM notebooks; CREATE TRIGGER stop_seed BEFORE INSERT ON notes WHEN NEW.pinned=0 BEGIN SELECT RAISE(ABORT,'seed stopped'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ensureSeed(); err == nil || !strings.Contains(err.Error(), "seed stopped") {
+		t.Fatal(err)
+	}
+	stats, err := st.GetStats()
+	if err != nil || stats.Notebooks != 0 || stats.Notes != 0 || stats.Tags != 0 {
+		t.Fatal(stats, err)
+	}
+	if _, err := st.db.Exec(`DROP TRIGGER stop_seed`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := st.ensureSeed(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stats, err = st.GetStats()
+	if err != nil || stats.Notebooks != 3 || stats.Notes != 2 {
+		t.Fatal(stats, err)
+	}
+}

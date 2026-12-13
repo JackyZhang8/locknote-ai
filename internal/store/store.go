@@ -277,8 +277,13 @@ func ensureColumn(tx *sql.Tx, table, column, ddl string) error {
 // ensureSeed inserts a couple of notebooks the first time the database is used
 // so that a fresh install is not an empty void.
 func (s *Store) ensureSeed() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	var n int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM notebooks`).Scan(&n); err != nil {
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM notebooks)`).Scan(&n); err != nil {
 		return err
 	}
 	if n > 0 {
@@ -292,23 +297,28 @@ func (s *Store) ensureSeed() error {
 		{"学习与阅读", "book", "#d4b989", "读书、课程与长期积累"},
 	}
 	now := nowString()
+	byName := make(map[string]string, len(seed))
 	for i, it := range seed {
-		if _, err := s.db.Exec(
+		byName[it.name] = NewID("nb")
+		if _, err := tx.Exec(
 			`INSERT INTO notebooks (id, name, icon, color, description, sort_order, created_at, updated_at)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			NewID("nb"), it.name, it.icon, it.color, it.desc, i, now, now,
+			byName[it.name], it.name, it.icon, it.color, it.desc, i, now, now,
 		); err != nil {
 			return fmt.Errorf("store: seed notebooks: %w", err)
 		}
 	}
-	return s.seedWelcomeNotes()
+	if err := seedWelcomeNotes(tx, byName); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // seedWelcomeNotes writes two onboarding notes the first time the library is
 // empty. They explain the plaintext + MCP model better than an empty screen.
-func (s *Store) seedWelcomeNotes() error {
+func seedWelcomeNotes(tx *sql.Tx, byName map[string]string) error {
 	var count int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM notes`).Scan(&count); err != nil {
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM notes)`).Scan(&count); err != nil {
 		return err
 	}
 	if count > 0 {
@@ -349,14 +359,6 @@ func (s *Store) seedWelcomeNotes() error {
 
 写完以后回到这个界面，列表会自动刷新。
 `
-	nbs, err := s.ListNotebooks()
-	if err != nil {
-		return err
-	}
-	byName := map[string]string{}
-	for _, nb := range nbs {
-		byName[nb.Name] = nb.ID
-	}
 	type item struct {
 		title, content, notebook string
 		pinned                   bool
@@ -368,7 +370,7 @@ func (s *Store) seedWelcomeNotes() error {
 	}
 	for _, it := range items {
 		nbID := byName[it.notebook]
-		if _, err := s.CreateNote(NoteInput{
+		if _, err := createNote(tx, NoteInput{
 			Title:      it.title,
 			Content:    it.content,
 			NotebookID: nbID,
