@@ -8,7 +8,7 @@ import (
 )
 
 func (s *Server) handleListNotebooks(w http.ResponseWriter, r *http.Request) {
-	nbs, err := s.store.ListNotebooks()
+	nbs, err := s.store.ListNotebooksContext(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -75,7 +75,7 @@ func (s *Server) handleDeleteNotebook(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListTags(w http.ResponseWriter, r *http.Request) {
-	tags, err := s.store.ListTags()
+	tags, err := s.store.ListTagsContext(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

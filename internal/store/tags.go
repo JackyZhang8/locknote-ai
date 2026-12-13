@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"strings"
@@ -27,7 +28,11 @@ const listTagsSQL = `
 
 // ListTags returns tags with the number of live notes using them.
 func (s *Store) ListTags() ([]Tag, error) {
-	rows, err := s.db.Query(listTagsSQL)
+	return s.ListTagsContext(context.Background())
+}
+
+func (s *Store) ListTagsContext(ctx context.Context) ([]Tag, error) {
+	rows, err := s.db.QueryContext(ctx, listTagsSQL)
 	if err != nil {
 		return nil, err
 	}

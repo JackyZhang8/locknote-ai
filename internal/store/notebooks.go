@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -32,7 +33,11 @@ const listNotebooksSQL = `
 
 // ListNotebooks returns notebooks with their live note counts.
 func (s *Store) ListNotebooks() ([]Notebook, error) {
-	rows, err := s.db.Query(listNotebooksSQL)
+	return s.ListNotebooksContext(context.Background())
+}
+
+func (s *Store) ListNotebooksContext(ctx context.Context) ([]Notebook, error) {
+	rows, err := s.db.QueryContext(ctx, listNotebooksSQL)
 	if err != nil {
 		return nil, err
 	}

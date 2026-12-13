@@ -605,7 +605,7 @@ func (s *Server) handleSearchNotes(tc *Context, args map[string]any) ToolResult 
 }
 
 func (s *Server) handleListNotebooks(tc *Context, _ map[string]any) ToolResult {
-	nbs, err := tc.Store.ListNotebooks()
+	nbs, err := tc.Store.ListNotebooksContext(tc.Ctx)
 	if err != nil {
 		return errorResult("读取笔记本失败：%v", err)
 	}
@@ -641,7 +641,7 @@ func (s *Server) handleCreateNotebook(tc *Context, args map[string]any) ToolResu
 }
 
 func (s *Server) handleListTags(tc *Context, _ map[string]any) ToolResult {
-	tags, err := tc.Store.ListTags()
+	tags, err := tc.Store.ListTagsContext(tc.Ctx)
 	if err != nil {
 		return errorResult("读取标签失败：%v", err)
 	}
@@ -657,14 +657,26 @@ func (s *Server) handleListTags(tc *Context, _ map[string]any) ToolResult {
 }
 
 func (s *Server) handleOverview(tc *Context, _ map[string]any) ToolResult {
-	st, err := tc.Store.GetStats()
+	st, err := tc.Store.GetStatsContext(tc.Ctx)
 	if err != nil {
 		return errorResult("读取统计失败：%v", err)
 	}
-	nbs, _ := tc.Store.ListNotebooks()
-	tags, _ := tc.Store.ListTags()
-	recent, _, _ := tc.Store.ListNotesContext(tc.Ctx, store.ListFilter{Scope: "all", Sort: "updated", Limit: 8})
-	activity, _ := tc.Store.Activity(8)
+	nbs, err := tc.Store.ListNotebooksContext(tc.Ctx)
+	if err != nil {
+		return errorResult("读取笔记本失败：%v", err)
+	}
+	tags, err := tc.Store.ListTagsContext(tc.Ctx)
+	if err != nil {
+		return errorResult("读取标签失败：%v", err)
+	}
+	recent, _, err := tc.Store.ListNotesContext(tc.Ctx, store.ListFilter{Scope: "all", Sort: "updated", Limit: 8})
+	if err != nil {
+		return errorResult("读取笔记失败：%v", err)
+	}
+	activity, err := tc.Store.ActivityContext(tc.Ctx, 8)
+	if err != nil {
+		return errorResult("读取活动失败：%v", err)
+	}
 
 	var b strings.Builder
 	b.WriteString("# Locknote 概览\n\n")

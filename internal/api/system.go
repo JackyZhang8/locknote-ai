@@ -12,7 +12,11 @@ import (
 )
 
 func (s *Server) handleSystem(w http.ResponseWriter, r *http.Request) {
-	stats, _ := s.store.GetStats()
+	stats, err := s.store.GetStatsContext(r.Context())
+	if err != nil {
+		writeStorageError(w, err, http.StatusInternalServerError)
+		return
+	}
 
 	defaultToken := ""
 	if s.cfg.TokenFile != "" {
@@ -47,7 +51,7 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
-	stats, err := s.store.GetStats()
+	stats, err := s.store.GetStatsContext(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -56,7 +60,7 @@ func (s *Server) handleStats(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
-	items, err := s.store.Activity(atoiDefault(r.URL.Query().Get("limit"), 30))
+	items, err := s.store.ActivityContext(r.Context(), atoiDefault(r.URL.Query().Get("limit"), 30))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

@@ -7,6 +7,7 @@
 package store
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -502,10 +503,14 @@ func (s *Store) RecordActivity(kind, tool, noteID, noteTitle, detail, actor stri
 
 // Activity returns recent MCP tool entries, excluding historical UI operations.
 func (s *Store) Activity(limit int) ([]Activity, error) {
+	return s.ActivityContext(context.Background(), limit)
+}
+
+func (s *Store) ActivityContext(ctx context.Context, limit int) ([]Activity, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 30
 	}
-	rows, err := s.db.Query(
+	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, kind, tool, note_id, note_title, detail, actor, created_at
 		 FROM activity WHERE length(trim(tool)) > 0 ORDER BY created_at DESC LIMIT ?`, limit)
 	if err != nil {
@@ -648,39 +653,40 @@ type CountItem struct {
 
 // GetStats aggregates counters for the UI header and AI overview.
 func (s *Store) GetStats() (Stats, error) {
+	return s.GetStatsContext(context.Background())
+}
+
+func (s *Store) GetStatsContext(ctx context.Context) (Stats, error) {
 	var st Stats
-	row := s.db.QueryRow(`SELECT
+	var last string
+	var unclassified int
+	row := s.db.QueryRowContext(ctx, `SELECT
 		COALESCE(SUM(CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN deleted_at IS NULL AND pinned = 1 THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN deleted_at IS NULL THEN word_count ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN deleted_at IS NULL AND source <> 'web' AND source NOT LIKE 'plugin:%' THEN 1 ELSE 0 END), 0),
-		COALESCE(SUM(CASE WHEN deleted_at IS NULL AND substr(updated_at, 1, 10) = ? THEN 1 ELSE 0 END), 0)
+		COALESCE(SUM(CASE WHEN deleted_at IS NULL AND substr(updated_at, 1, 10) = ? THEN 1 ELSE 0 END), 0),
+		(SELECT COUNT(*) FROM notebooks), (SELECT COUNT(*) FROM tags),
+		(SELECT COUNT(*) FROM notes WHERE deleted_at IS NULL AND notebook_id IS NULL),
+		COALESCE(MAX(CASE WHEN deleted_at IS NULL THEN updated_at END), '')
 		FROM notes`, time.Now().UTC().Format("2006-01-02"))
-	if err := row.Scan(&st.Notes, &st.Trash, &st.Pinned, &st.Words, &st.FromAI, &st.UpdatedToday); err != nil {
+	if err := row.Scan(&st.Notes, &st.Trash, &st.Pinned, &st.Words, &st.FromAI, &st.UpdatedToday,
+		&st.Notebooks, &st.Tags, &unclassified, &last); err != nil {
 		return st, err
 	}
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM notebooks`).Scan(&st.Notebooks)
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM tags`).Scan(&st.Tags)
 
 	// The old LEFT JOIN + GROUP BY scanned every live note on each overview
 	// request. Notebook counts are materialised now, so only the (small)
 	// uncategorised bucket still needs a COUNT, and it is covered by
 	// idx_notes_notebook_list.
-	rows, err := s.db.Query(`
+	var err error
+	st.ByNotebook, err = s.countItems(ctx, `
 		SELECT name AS label, note_count AS c FROM notebooks WHERE note_count > 0`)
-	if err == nil {
-		defer rows.Close()
-		for rows.Next() {
-			var it CountItem
-			if err := rows.Scan(&it.Label, &it.Count); err == nil {
-				st.ByNotebook = append(st.ByNotebook, it)
-			}
-		}
+	if err != nil {
+		return Stats{}, err
 	}
-	var unclassified int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM notes
-		WHERE deleted_at IS NULL AND notebook_id IS NULL`).Scan(&unclassified); err == nil && unclassified > 0 {
+	if unclassified > 0 {
 		st.ByNotebook = append(st.ByNotebook, CountItem{Label: "未分类", Count: unclassified})
 	}
 	sort.Slice(st.ByNotebook, func(i, j int) bool {
@@ -690,24 +696,33 @@ func (s *Store) GetStats() (Stats, error) {
 		return st.ByNotebook[i].Label < st.ByNotebook[j].Label
 	})
 
-	rows2, err := s.db.Query(`
+	st.BySource, err = s.countItems(ctx, `
 		SELECT source, COUNT(*) FROM notes WHERE deleted_at IS NULL GROUP BY source ORDER BY 2 DESC`)
-	if err == nil {
-		defer rows2.Close()
-		for rows2.Next() {
-			var it CountItem
-			if err := rows2.Scan(&it.Label, &it.Count); err == nil {
-				st.BySource = append(st.BySource, it)
-			}
-		}
+	if err != nil {
+		return Stats{}, err
 	}
-
-	var last string
-	if err := s.db.QueryRow(`SELECT COALESCE(MAX(updated_at), '') FROM notes WHERE deleted_at IS NULL`).Scan(&last); err == nil && last != "" {
+	if last != "" {
 		ts := parseTime(last)
 		st.LastUpdated = &ts
 	}
 	return st, nil
+}
+
+func (s *Store) countItems(ctx context.Context, query string) ([]CountItem, error) {
+	rows, err := s.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountItem
+	for rows.Next() {
+		var item CountItem
+		if err := rows.Scan(&item.Label, &item.Count); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
 }
 
 // ---------------------------------------------------------------------------

@@ -12,7 +12,7 @@ import (
 
 // listResources exposes the stable entry points of the library.
 func (s *Server) listResources(ctx context.Context) (any, *RPCError) {
-	nbs, err := s.Store.ListNotebooks()
+	nbs, err := s.Store.ListNotebooksContext(ctx)
 	if err != nil {
 		return nil, NewError(CodeInternalError, "list notebooks: %v", err)
 	}
@@ -111,14 +111,14 @@ func (s *Server) readResource(ctx context.Context, req *Request) (any, *RPCError
 		}
 		contents = append(contents, ResourceContent{URI: uri, MIMEType: "text/markdown", Text: renderNoteIndex("最近编辑的笔记", notes)})
 	case "notebooks":
-		nbs, err := s.Store.ListNotebooks()
+		nbs, err := s.Store.ListNotebooksContext(ctx)
 		if err != nil {
 			return nil, NewError(CodeInternalError, "%v", err)
 		}
 		raw, _ := json.MarshalIndent(nbs, "", "  ")
 		contents = append(contents, ResourceContent{URI: uri, MIMEType: "application/json", Text: string(raw)})
 	case "tags":
-		tags, err := s.Store.ListTags()
+		tags, err := s.Store.ListTagsContext(ctx)
 		if err != nil {
 			return nil, NewError(CodeInternalError, "%v", err)
 		}

@@ -130,3 +130,26 @@ func TestImportDuplicatePolicies(t *testing.T) {
 		t.Fatal("copy failed")
 	}
 }
+func TestCancelledMetadataReadsReleaseConnection(t *testing.T) {
+	st := newTestStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, stats := st.GetStatsContext(ctx)
+	_, tags := st.ListTagsContext(ctx)
+	_, books := st.ListNotebooksContext(ctx)
+	_, activity := st.ActivityContext(ctx, 10)
+	for _, err := range []error{stats, tags, books, activity} {
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("got %v", err)
+		}
+	}
+	if _, err := st.GetStats(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`DROP TABLE tags`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.GetStats(); err == nil {
+		t.Fatal("partial stats returned as success")
+	}
+}
