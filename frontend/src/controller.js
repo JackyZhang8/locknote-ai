@@ -1,5 +1,7 @@
 import { DEFAULT_PREFS, createWorkspaceState, createListRequests } from './workspace/state.js';
 import { createLibraryTransfers } from './workspace/library-transfers.js';
+import { createHistory } from './workspace/history.js';
+import { createWriteCoordinator } from './workspace/write-coordinator.js';
 import { createLibraryActions } from './workspace/library-actions.js';
 import { createNoteTags } from './workspace/note-tags.js';
 import { createSidebar } from './workspace/sidebar.js';
@@ -50,6 +52,9 @@ export function startWorkspace() {
   const state = createWorkspaceState(SIDEBAR_PAGE);
   const listRequests = createListRequests(state);
   const writes = { saving: null, history: null, pluginSource: null };
+  const { flushSave, savedThen, reportActionError, runHistoryWrite } = createWriteCoordinator({
+    writes, performSave: () => performSave(), hasUnsaved, toast: message => toast(message), tr
+  });
 
   /* ------------------------------------------------------------------ api */
 
@@ -255,31 +260,12 @@ export function startWorkspace() {
     toast: message => toast(message), handleChange: change => handleChange(change)
   });
 
-  let { scheduleSave, performSave } = createAutosave({
+  const { scheduleSave, performSave } = createAutosave({
     state, writes, $, tr, fmt, dateLabel, api, hasUnsaved, persistDraft, clearSavedDraft,
     flushSave, reportActionError, pluginRequest, pluginEvent, updateWordCount, showDraftDownload,
     toast: (...args) => toast(...args), openForm: options => openForm(options), closeForm: () => closeForm(),
     renderEditor: () => renderEditor(), refreshAll: options => refreshAll(options), renderList: () => renderList()
   });
-
-  function flushSave() {
-    if (writes.history) return writes.history.then(flushSave, flushSave);
-    if (writes.saving) return writes.saving.then(function () { return flushSave(); });
-    writes.saving = performSave().then(function () { writes.saving = null; }, function (err) { writes.saving = null; throw err; });
-    return writes.saving;
-  }
-  function reportActionError(err) {
-    if (err && err.saveReported) return;
-    toast(err && err.message ? err.message : tr('操作失败'));
-  }
-  async function savedThen(action) {
-    try {
-      do { await flushSave(); } while (hasUnsaved());
-      return await action();
-    } catch (err) {
-      reportActionError(err);
-    }
-  }
 
   /* ------------------------------------------------------------- actions */
 
@@ -949,57 +935,10 @@ export function startWorkspace() {
   }
   function closeDialog() { $('dialogOverlay').classList.remove('show'); }
 
-  function showHistory() {
-    if (!state.note) { toast(tr('请先选择一篇笔记')); return; }
-    savedThen(function () {
-      var noteId = state.note.id;
-      function replaceCurrent(note, previous) {
-        if (state.note && state.note.id === noteId) {
-          // Do not regress a more recent notification or overwrite input typed after request.
-          if (state.note.version <= note.version) {
-            var title = $('docTitle').value, body = $('docBody').value;
-            state.note = note;
-            if (title === previous.title && body === previous.content) renderEditor();
-            else {
-              if (title === previous.title) $('docTitle').value = note.title;
-              if (body === previous.content) $('docBody').value = note.content;
-              scheduleSave();
-            }
-          }
-        }
-        return refreshAll({ keepSelection: true }).then(function () { return note; });
-      }
-      function checkEditor(expectedVersion) {
-        if (!state.note || state.note.id !== noteId || hasUnsaved() || writes.saving || writes.history || state.note.version !== expectedVersion) {
-          throw new Error(tr('笔记已变化，请关闭对比并重新打开后操作'));
-        }
-      }
-      function writeHistory(path, options, previous) {
-        writes.history = api(path, options).then(function (note) { return replaceCurrent(note, previous); }).then(function (note) {
-          writes.history = null;
-          return note;
-        }, function (error) {
-          writes.history = null;
-          throw error;
-        });
-        return writes.history;
-      }
-      window.LNHistory.open({
-        note: Object.assign({}, state.note),
-        request: api,
-        restore: function (revisionId, expectedVersion) {
-          checkEditor(expectedVersion);
-          var previous = currentPluginNote();
-          return writeHistory('/notes/' + noteId + '/revisions/' + revisionId + '/restore', { method: 'POST', body: { expectedVersion: expectedVersion } }, previous);
-        },
-        undo: function (before, expectedVersion) {
-          checkEditor(expectedVersion);
-          var previous = currentPluginNote();
-          return writeHistory('/notes/' + noteId + '?checkpoint=true', { method: 'PATCH', body: { title: before.title, content: before.content, expectedVersion: expectedVersion } }, previous);
-        }
-      });
-    });
-  }
+  const { showHistory } = createHistory({
+    state, writes, $, window, api, tr, toast, hasUnsaved, savedThen, runHistoryWrite,
+    renderEditor, scheduleSave, refreshAll
+  });
 
   /* --------------------------------------------------------------- events */
 

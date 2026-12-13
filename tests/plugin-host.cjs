@@ -96,39 +96,62 @@ test('search navigation stays selected through rerenders and switches back on no
  assert.equal(element('notesNav').classList.contains('active'),true);
 });
 
-test('history restore preserves edits entered while response is pending',async()=>{
- const els=new Map(),element=id=>{if(!els.has(id))els.set(id,{value:'',textContent:'',classList:{contains(){return false},add(){},remove(){}}});return els.get(id)};
- let bridge,resolveRequest;
- const window={LNListPerformance:require('./runtime-helper.cjs'),LNI18N:{tr:x=>x},LNHistory:{open:value=>{bridge=value}}};
- let src=workspaceSource().replace('  init();', '  window.review={state,showHistory}; savedThen=fn=>fn(); refreshAll=()=>Promise.resolve(); renderEditor=()=>{document.getElementById("docTitle").value=state.note.title;document.getElementById("docBody").value=state.note.content;}; scheduleSave=()=>{};');
- vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:element},setTimeout,clearTimeout,console,URLSearchParams,fetch:()=>new Promise(resolve=>{resolveRequest=resolve})});
- window.review.state.note={id:'n1',title:'Title',content:'Original',version:3};window.review.state.selectedId='n1';element('docTitle').value='Title';element('docBody').value='Original';window.review.showHistory();
- const pending=bridge.restore('r1',3);element('docBody').value='New input while waiting';resolveRequest({status:200,ok:true,json:async()=>({id:'n1',title:'Old title',content:'Restored',version:4})});await pending;
- assert.equal(element('docBody').value,'New input while waiting');assert.equal(element('docTitle').value,'Old title');assert.equal(window.review.state.note.version,4);
+async function historyHarness() {
+  const { createHistory } = await import('../frontend/src/workspace/history.js');
+  const { createWriteCoordinator } = await import('../frontend/src/workspace/write-coordinator.js');
+  const state = { note: { id: 'n1', title: 'Title', content: 'Original', version: 3 } };
+  const fields = { docTitle: { value: 'Title' }, docBody: { value: 'Original' } };
+  const writes = {};
+  const saves = [];
+  let bridge, resolve, reject;
+  const request = new Promise((accept, fail) => { resolve = accept; reject = fail; });
+  const coordinator = createWriteCoordinator({
+    writes, performSave: async () => { saves.push(state.note.version); }, hasUnsaved: () => false,
+    toast: assert.fail, tr: String
+  });
+  const { showHistory } = createHistory({
+    state, writes, ...coordinator, $: id => fields[id], api: () => request, tr: String,
+    window: { LNHistory: { open(value) { bridge = value; } } }, hasUnsaved: () => false,
+    refreshAll: async () => {}, scheduleSave() {}, renderEditor() {
+      fields.docTitle.value = state.note.title;
+      fields.docBody.value = state.note.content;
+    }
+  });
+  await showHistory();
+  saves.length = 0;
+  return { bridge, fields, state, resolve, reject, saves, flushSave: coordinator.flushSave };
+}
+
+test('history restore preserves edits entered while response is pending', async () => {
+  const { bridge, fields, state, resolve } = await historyHarness();
+  const pending = bridge.restore('r1', 3);
+  fields.docBody.value = 'New input while waiting';
+  resolve({ id: 'n1', title: 'Old title', content: 'Restored', version: 4 });
+  await pending;
+  assert.equal(fields.docBody.value, 'New input while waiting');
+  assert.equal(fields.docTitle.value, 'Old title');
+  assert.equal(state.note.version, 4);
 });
 
-test('autosave waits for history writes before saving a newer editor buffer',async()=>{
- const els=new Map(),element=id=>{if(!els.has(id))els.set(id,{value:'',classList:{contains(){return false}}});return els.get(id)};
- let bridge,resolveRequest,saves=0;
- const window={LNListPerformance:require('./runtime-helper.cjs'),LNI18N:{tr:x=>x},LNHistory:{open:value=>{bridge=value}},save(){saves++;return Promise.resolve()}};
- let src=workspaceSource().replace('  init();','  window.review={state,showHistory,flushSave}; savedThen=fn=>fn(); refreshAll=()=>Promise.resolve(); renderEditor=()=>{}; scheduleSave=()=>{}; performSave=()=>window.save();');
- vm.runInNewContext(src+';startWorkspace();',{window,document:{getElementById:element},setTimeout,clearTimeout,console,URLSearchParams,fetch:()=>new Promise(resolve=>{resolveRequest=resolve})});
- for(const operation of ['restore','undo','failed-restore']){
-  window.review.state.note={id:'n1',title:'Title',content:'Original',version:3};window.review.state.selectedId='n1';element('docTitle').value='Title';element('docBody').value='Original';window.review.showHistory();
-  const pending=operation==='undo'?bridge.undo({title:'Before',content:'Before body'},3):bridge.restore('r1',3);
-  element('docBody').value='New edit';
-  const before=saves,queued=window.review.flushSave();await Promise.resolve();
-  assert.equal(saves,before,'autosave must not run against the version being restored');
-  if(operation==='failed-restore'){
-   const rejected=assert.rejects(pending);
-   resolveRequest({status:409,ok:false,json:async()=>({error:'Version conflict'})});
-   await rejected;
-  }else{
-   resolveRequest({status:200,ok:true,json:async()=>({id:'n1',title:'Old title',content:'Restored',version:4})});
-   await pending;
+test('autosave waits for history writes before saving a newer editor buffer', async () => {
+  for (const operation of ['restore', 'undo', 'failed-restore']) {
+    const { bridge, fields, resolve, reject, saves, flushSave } = await historyHarness();
+    const pending = operation === 'undo'
+      ? bridge.undo({ title: 'Before', content: 'Before body' }, 3) : bridge.restore('r1', 3);
+    fields.docBody.value = 'New edit';
+    const queued = flushSave();
+    await Promise.resolve();
+    assert.deepEqual(saves, []);
+    if (operation === 'failed-restore') {
+      reject(new Error('Version conflict'));
+      await assert.rejects(pending, /Version conflict/);
+    } else {
+      resolve({ id: 'n1', title: 'Old title', content: 'Restored', version: 4 });
+      await pending;
+    }
+    await queued;
+    assert.deepEqual(saves, [operation === 'failed-restore' ? 3 : 4]);
   }
-  await queued;assert.equal(saves,before+1);
- }
 });
 
 test('placeholder cleanup protects notes referenced by pending AI drafts', async () => {
