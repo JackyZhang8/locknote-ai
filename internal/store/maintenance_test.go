@@ -181,3 +181,23 @@ func TestFailedRepairRollsBackNewFTSAndCanRetry(t *testing.T) {
 		t.Fatal("FTS not enabled after retry")
 	}
 }
+func TestMaintenanceDetectsRelationTextAndInertTriggers(t *testing.T) {
+	st := newTestStore(t)
+	if _, err := st.CreateNote(NoteInput{Title: "relations", Tags: []string{"comma,inside", "second"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{`UPDATE notes SET tags_text='stale' WHERE title='relations'`, `UPDATE tags SET note_ids='stale' WHERE name='second'`, `DROP TRIGGER trg_tags_rename; CREATE TRIGGER trg_tags_rename AFTER UPDATE ON tags BEGIN SELECT 1; END`} {
+		if _, err := st.db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.CheckDatabase(); err == nil {
+			t.Fatalf("missed %s", stmt)
+		}
+		if err := st.RebuildIndexes(); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.CheckDatabase(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

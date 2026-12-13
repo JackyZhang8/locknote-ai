@@ -73,18 +73,20 @@ DROP TRIGGER IF EXISTS trg_notes_fts_update;
 `
 
 func hasRelationTriggers(db noteReader) (bool, error) {
-	var count int
-	err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='trigger' AND (
+	return matchingTriggers(db, materialisedTriggersSQL, 6, `SELECT sql FROM sqlite_master WHERE type='trigger' AND (
 		(tbl_name='note_tags' AND name IN ('trg_note_tags_insert','trg_note_tags_delete')) OR
 		(tbl_name='tags' AND name='trg_tags_rename') OR
 		(tbl_name='notes' AND name IN ('trg_notes_live_change','trg_notes_insert_counts','trg_notes_delete_counts'))
-	)`).Scan(&count)
-	return count == 6, err
+	)`)
 }
 
 func hasFTSTriggers(db noteReader) (bool, error) {
-	rows, err := db.Query(`SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name='notes'
+	return matchingTriggers(db, ftsTriggersSQL, 3, `SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name='notes'
 		AND name IN ('trg_notes_fts_insert', 'trg_notes_fts_delete', 'trg_notes_fts_update')`)
+}
+
+func matchingTriggers(db noteReader, definitions string, expected int, query string) (bool, error) {
+	rows, err := db.Query(query)
 	if err != nil {
 		return false, err
 	}
@@ -95,12 +97,12 @@ func hasFTSTriggers(db noteReader) (bool, error) {
 		if err := rows.Scan(&definition); err != nil {
 			return false, err
 		}
-		if !strings.Contains(ftsTriggersSQL, definition+";") {
+		if !strings.Contains(definitions, definition+";") {
 			return false, nil
 		}
 		count++
 	}
-	return count == 3, rows.Err()
+	return count == expected, rows.Err()
 }
 
 func installIndexes(tx *sql.Tx, needRebuild bool) (bool, error) {

@@ -117,11 +117,19 @@ func (s *Store) CheckDatabase() error {
 		SELECT 1 FROM tags t WHERE t.note_count <> (
 			SELECT count(*) FROM note_tags nt JOIN notes n ON n.id=nt.note_id
 			WHERE nt.tag_id=t.id AND n.deleted_at IS NULL)
+	) OR EXISTS(
+		SELECT 1 FROM tags t WHERE t.note_ids <> COALESCE((
+			SELECT group_concat(nt.note_id, ',') FROM note_tags nt JOIN notes n ON n.id=nt.note_id
+			WHERE nt.tag_id=t.id AND n.deleted_at IS NULL), '')
+	) OR EXISTS(
+		SELECT 1 FROM notes n WHERE n.tags_text <> COALESCE((
+			SELECT group_concat(t.name, ',') FROM note_tags nt JOIN tags t ON t.id=nt.tag_id
+			WHERE nt.note_id=n.id), '')
 	)`).Scan(&drift); err != nil {
 		return err
 	}
 	if drift {
-		return errors.New("notebook or tag counts are inconsistent; rebuild indexes")
+		return errors.New("notebook or tag relations are inconsistent; rebuild indexes")
 	}
 	if !s.ftsEnabled {
 		return errors.New("full-text index is missing")
