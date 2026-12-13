@@ -20,12 +20,12 @@ type exportBatch struct {
 	err   error
 }
 
-type exportContextWriter struct {
+type contextWriter struct {
 	context.Context
 	io.Writer
 }
 
-func (w exportContextWriter) Write(p []byte) (int, error) {
+func (w contextWriter) Write(p []byte) (int, error) {
 	if err := w.Err(); err != nil {
 		return 0, err
 	}
@@ -65,7 +65,7 @@ func streamMarkdownZIP(parent context.Context, output io.Writer, total int,
 		}
 	}()
 	defer func() { cancel(); <-done }()
-	zw := zip.NewWriter(exportContextWriter{ctx, output})
+	zw := zip.NewWriter(contextWriter{ctx, output})
 	flush := func() error {
 		if err := zw.Flush(); err != nil {
 			return err

@@ -2,11 +2,12 @@ package api
 
 import (
 	"archive/zip"
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"path"
 	"strconv"
@@ -160,11 +161,85 @@ type importFile struct {
 	Content string `json:"content"`
 }
 
-func (s *Server) handleImportMarkdown(w http.ResponseWriter, r *http.Request) {
-	const maxMarkdownFile = store.MaxNoteBytes + (1 << 20)
-	var payload struct {
-		Files []importFile `json:"files"`
+const maxMarkdownFile = store.MaxNoteBytes + (1 << 20)
+
+type importPayload struct {
+	Files []importFile `json:"files"`
+	total int64
+}
+
+func readImportText(ctx context.Context, reader io.Reader, limit int64) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
+	var content strings.Builder
+	count, err := io.Copy(contextWriter{ctx, &content}, io.LimitReader(reader, limit+1))
+	if err != nil {
+		return "", err
+	}
+	if count > limit {
+		return "", fmt.Errorf("%w：单个 Markdown 文件最多 11 MiB，导入总量最多 64 MiB", store.ErrResourceLimit)
+	}
+	return content.String(), nil
+}
+
+func (payload *importPayload) addUpload(ctx context.Context, header *multipart.FileHeader) error {
+	file, err := header.Open()
+	if err != nil {
+		return errors.New("无法读取文件")
+	}
+	defer file.Close()
+	if !strings.EqualFold(path.Ext(header.Filename), ".zip") {
+		switch strings.ToLower(path.Ext(header.Filename)) {
+		case ".md", ".markdown", ".txt":
+		default:
+			return errors.New("只支持 Markdown 或 ZIP")
+		}
+		text, err := readImportText(ctx, file, min(maxMarkdownFile, (64<<20)-payload.total))
+		if err != nil {
+			return err
+		}
+		payload.total += int64(len(text))
+		payload.Files = append(payload.Files, importFile{header.Filename, text})
+		return nil
+	}
+	archive, err := zip.NewReader(file, header.Size)
+	if err != nil {
+		return errors.New("ZIP 文件无效")
+	}
+	for _, entry := range archive.File {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		ext := strings.ToLower(path.Ext(entry.Name))
+		if entry.FileInfo().IsDir() || strings.HasPrefix(entry.Name, "__MACOSX/") || (ext != ".md" && ext != ".markdown") {
+			continue
+		}
+		if len(payload.Files) >= 10000 {
+			return errors.New("一次最多导入 10000 篇笔记")
+		}
+		stream, err := entry.Open()
+		if err != nil {
+			return errors.New("无法读取 ZIP")
+		}
+		text, err := readImportText(ctx, stream, min(maxMarkdownFile, (64<<20)-payload.total))
+		stream.Close()
+		if err != nil {
+			return err
+		}
+		payload.total += int64(len(text))
+		if entry.Name == "README.md" && strings.HasPrefix(text, "# LockNote.app export") && !strings.Contains(text, metadataMarker) {
+			continue
+		}
+		payload.Files = append(payload.Files, importFile{entry.Name, text})
+	}
+	return nil
+}
+
+func (s *Server) handleImportMarkdown(w http.ResponseWriter, r *http.Request) {
+	var payload importPayload
+	atomic := r.URL.Query().Get("atomic") == "1"
+	errs := []string{}
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
 		if err := r.ParseMultipartForm(8 << 20); err != nil {
@@ -172,69 +247,21 @@ func (s *Server) handleImportMarkdown(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer r.MultipartForm.RemoveAll()
-		var total int64
 		for _, headers := range r.MultipartForm.File {
 			for _, header := range headers {
-				file, err := header.Open()
-				if err != nil {
-					writeError(w, 400, "无法读取文件")
-					return
+				ext := strings.ToLower(path.Ext(header.Filename))
+				if !atomic && header.Size > maxMarkdownFile && (ext == ".md" || ext == ".markdown" || ext == ".txt") {
+					payload.total += header.Size
+					if payload.total > 64<<20 {
+						writeError(w, 413, "导入内容超过 64 MiB")
+						return
+					}
+					errs = append(errs, fmt.Sprintf("%s: 单个文件超过 11 MiB", header.Filename))
+					continue
 				}
-				data, err := io.ReadAll(io.LimitReader(file, (64<<20)+1))
-				file.Close()
-				if err != nil || len(data) > 64<<20 {
-					writeError(w, 400, "文件过大")
+				if err := payload.addUpload(r.Context(), header); err != nil {
+					writeStorageError(w, err, http.StatusBadRequest)
 					return
-				}
-				if strings.EqualFold(path.Ext(header.Filename), ".zip") {
-					archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-					if err != nil {
-						writeError(w, 400, "ZIP 文件无效")
-						return
-					}
-					for _, entry := range archive.File {
-						ext := strings.ToLower(path.Ext(entry.Name))
-						if entry.FileInfo().IsDir() || strings.HasPrefix(entry.Name, "__MACOSX/") || (ext != ".md" && ext != ".markdown") {
-							continue
-						}
-						// Our generated README is documentation, not a note.
-						if len(payload.Files) >= 10000 {
-							writeError(w, 400, "一次最多导入 10000 篇笔记")
-							return
-						}
-						stream, err := entry.Open()
-						if err != nil {
-							writeError(w, 400, "无法读取 ZIP")
-							return
-						}
-						content, err := io.ReadAll(io.LimitReader(stream, min(maxMarkdownFile, (64<<20)-total)+1))
-						stream.Close()
-						if len(content) > maxMarkdownFile {
-							writeError(w, 413, "单个 Markdown 文件超过 11 MiB")
-							return
-						}
-						total += int64(len(content))
-						if err != nil || total > 64<<20 {
-							writeError(w, 400, "解压后内容超过 64 MB")
-							return
-						}
-						if entry.Name == "README.md" && strings.HasPrefix(string(content), "# LockNote.app export") && !strings.Contains(string(content), metadataMarker) {
-							continue
-						}
-						payload.Files = append(payload.Files, importFile{entry.Name, string(content)})
-					}
-				} else {
-					ext := strings.ToLower(path.Ext(header.Filename))
-					if ext != ".md" && ext != ".markdown" && ext != ".txt" {
-						writeError(w, 400, "只支持 Markdown 或 ZIP")
-						return
-					}
-					total += int64(len(data))
-					if total > 64<<20 {
-						writeError(w, 400, "导入内容超过 64 MB")
-						return
-					}
-					payload.Files = append(payload.Files, importFile{header.Filename, string(data)})
 				}
 			}
 		}
@@ -242,7 +269,7 @@ func (s *Server) handleImportMarkdown(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "请求格式不正确")
 		return
 	}
-	if len(payload.Files) == 0 {
+	if len(payload.Files) == 0 && len(errs) == 0 {
 		writeError(w, http.StatusBadRequest, "没有收到文件")
 		return
 	}
@@ -252,10 +279,8 @@ func (s *Server) handleImportMarkdown(w http.ResponseWriter, r *http.Request) {
 	}
 
 	created, skipped, updated := 0, 0, 0
-	atomic := r.URL.Query().Get("atomic") == "1"
 	mode := r.URL.Query().Get("duplicates")
 	var inputs []store.NoteInput
-	errs := []string{}
 	for _, f := range payload.Files {
 		if atomic && r.Context().Err() != nil {
 			writeError(w, http.StatusRequestTimeout, "导入已取消，未写入笔记")

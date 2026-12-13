@@ -3,12 +3,30 @@ package api
 import (
 	"archive/zip"
 	"bytes"
+	"context"
+	"errors"
+	"io"
 	"locknote-mcp/internal/store"
 	"mime/multipart"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+func TestImportTextStopsAtBudgetAndCancellation(t *testing.T) {
+	reader := strings.NewReader("123456789")
+	if _, err := readImportText(context.Background(), reader, 4); !errors.Is(err, store.ErrResourceLimit) || reader.Len() != 4 {
+		t.Fatal(err, reader.Len())
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := readImportText(ctx, reader, 4); !errors.Is(err, context.Canceled) || reader.Len() != 4 {
+		t.Fatal(err, reader.Len())
+	}
+	if text, err := readImportText(context.Background(), io.LimitReader(reader, 4), 4); err != nil || text != "6789" {
+		t.Fatal(text, err)
+	}
+}
 
 func TestZIPImportRestoresMetadata(t *testing.T) {
 	s := settingsServer(t)
