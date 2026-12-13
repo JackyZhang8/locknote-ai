@@ -12,6 +12,7 @@
   "include": [
     "src/controller.js",
     "src/workspace/*.js",
+    "src/workspace/contracts.ts",
     "src/workspace-runtime.d.ts",
     "src/startup.d.ts",
     "src/rendering.tsx"
