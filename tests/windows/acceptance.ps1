@@ -5,9 +5,9 @@ New-Item -ItemType Directory -Force $EvidenceDir | Out-Null
 $EvidenceDir = (Resolve-Path $EvidenceDir).Path
 try {
     $runtime = Get-WebView2Version
-    $config = Get-Content wails.json -Raw | ConvertFrom-Json
+    $config = Get-Content src/wails.json -Raw | ConvertFrom-Json
     $appExe = $config.outputfilename + '.exe'
-    $version = (Get-Content VERSION -Raw).Trim().TrimStart('v')
+    $version = (Get-Content src/VERSION -Raw).Trim().TrimStart('v')
     $os = Get-CimInstance Win32_OperatingSystem
     @{os=$os.Caption;build=$os.BuildNumber;webview2=$runtime;cpu=(Get-CimInstance Win32_Processor).Name;memory=(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory;status='Windows runner only; Windows 11 manual acceptance still required'} | ConvertTo-Json | Set-Content (Join-Path $EvidenceDir 'environment.json')
     foreach ($kind in @('msi','exe')) {

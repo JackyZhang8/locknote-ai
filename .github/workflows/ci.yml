@@ -15,25 +15,26 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
 
       - uses: actions/setup-node@v4
         with:
           node-version: 20
 
       - name: Linux packaging regression test
-        run: node --test tests/package-linux.cjs tests/package-windows.cjs tests/startup-frontend.cjs
+        run: node --test tests/source-layout.cjs tests/package-linux.cjs tests/package-windows.cjs tests/startup-frontend.cjs
 
       - name: Install frontend dependencies
-        working-directory: frontend
+        working-directory: src/frontend
         run: npm ci
 
       - name: Build frontend
-        working-directory: frontend
+        working-directory: src/frontend
         run: npm run build
 
       - name: Frontend tests
-        working-directory: frontend
+        working-directory: src/frontend
         env:
           TZ: Asia/Shanghai
         run: npm test
@@ -44,7 +45,7 @@ jobs:
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.0-dev
 
       - name: Go vet
-        run: go vet ./...
+        run: go -C src vet ./...
 
       - name: Go tests
-        run: go test ./...
+        run: go -C src test ./...

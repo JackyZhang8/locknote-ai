@@ -13,7 +13,7 @@ A right-side chat plugin for Locknote AI. Requires the host build that provides 
 ## 安装与使用
 
 1. 构建当前宿主并重启；本插件新增了宿主 AI 请求接口，旧二进制只导入 ZIP 不够。
-2. 打包：`go run ./tools/plugin-pack -dir examples/plugins/ai-assistant -out dist/plugins`。
+2. 打包：`go -C src run ./tools/plugin-pack -dir ../examples/plugins/ai-assistant -out ../dist/plugins`。
 3. 将 `dist/plugins/dev.locknote.ai-assistant-0.4.4.zip` 拖入「设置 → 插件」，安装并启用。
 4. 左侧「AI 助手」或右上角「AI」打开右侧面板，再次点击关闭。也可在「插件命令」中打开。
 5. 右上角「配置」填写 API Key；模型旁「获取」拉取列表并选择。「测试」验证当前未保存的配置，再点保存。URL、模型及云端 Key 缺失会提示；本地服务可不填 Key。
@@ -88,4 +88,4 @@ Provider 配置保存在 `~/.locknote-mcp/plugins/_data/dev.locknote.ai-assistan
 
 The SDK forwards OpenAI-compatible non-streaming requests through the desktop-authenticated backend, avoiding WebView CORS restrictions. Only HTTPS or loopback HTTP providers are accepted; redirects are refused. Requests have a 120-second timeout, a 2 MiB input bound and a 4 MiB response bound. A disabled plugin cannot start requests; disabling/closing aborts frontend work. Capability declarations describe trusted plugin behavior and are not a security sandbox.
 
-Tests: `node --test tests/ai-assistant.cjs tests/ai-assistant-titles.cjs`; full frontend suite: `cd frontend && npm test`; backend: `go test ./internal/api -run TestPluginAI`. Tests use simulated provider responses and do not use an API key or incur charges. Test your real provider after configuring your own key.
+Tests: `node --test tests/ai-assistant.cjs tests/ai-assistant-titles.cjs`; full frontend suite: `cd src/frontend && npm test`; backend: `go -C src test ./internal/api -run TestPluginAI`. Tests use simulated provider responses and do not use an API key or incur charges. Test your real provider after configuring your own key.

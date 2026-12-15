@@ -8,12 +8,12 @@ const { spawnSync } = require('node:child_process');
 test('Linux packaging uses the standalone appimagetool repository and emits both formats', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'locknote-packaging-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  for (const dir of ['scripts', 'build/bin', 'mock-bin']) fs.mkdirSync(path.join(root, dir), { recursive: true });
+  for (const dir of ['scripts', 'src/build/bin', 'mock-bin']) fs.mkdirSync(path.join(root, dir), { recursive: true });
   fs.copyFileSync(path.join(__dirname, '../scripts/package-linux.sh'), path.join(root, 'scripts/package-linux.sh'));
-  fs.writeFileSync(path.join(root, 'VERSION'), 'v0.1.0\n');
+  fs.writeFileSync(path.join(root, 'src/VERSION'), 'v0.1.0\n');
   fs.writeFileSync(path.join(root, 'LICENSE'), 'MIT');
-  fs.writeFileSync(path.join(root, 'build/appicon.png'), 'icon');
-  fs.writeFileSync(path.join(root, 'build/bin/locknote-ai'), '#!/bin/sh\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(root, 'src/build/appicon.png'), 'icon');
+  fs.writeFileSync(path.join(root, 'src/build/bin/locknote-ai'), '#!/bin/sh\n', { mode: 0o755 });
   fs.writeFileSync(path.join(root, 'mock-bin/dpkg-deb'), '#!/bin/bash\nset -eu\ntouch "${@: -1}"\n', { mode: 0o755 });
   fs.writeFileSync(path.join(root, 'mock-bin/curl'), `#!/bin/bash
 set -eu

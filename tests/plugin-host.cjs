@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 async function harness(overrides = {}) {
-  const { createPluginHost } = await import('../frontend/src/workspace/plugin-host.js');
+  const { createPluginHost } = await import('../src/frontend/src/workspace/plugin-host.js');
   const fields = { docTitle: { value: 'Saved' }, docBody: { value: 'Unsaved body' } };
   const element = id => fields[id] || { classList: { contains: () => false } };
   const state = { selectedId: 'n1', note: { id: 'n1', title: 'Saved', content: 'Saved body', version: 3 } };
@@ -24,7 +24,7 @@ test('plugin update refuses unsaved editor and missing expectedVersion before re
 });
 
 test('plugin updates serialize with history and preserve edits made while waiting', async () => {
-  const { createWriteCoordinator } = await import('../frontend/src/workspace/write-coordinator.js');
+  const { createWriteCoordinator } = await import('../src/frontend/src/workspace/write-coordinator.js');
   const writes = {};
   let finish, saves = 0;
   const coordinator = createWriteCoordinator({ writes, tr: String, performSave: async () => { saves++; } });
@@ -47,8 +47,8 @@ test('plugin updates serialize with history and preserve edits made while waitin
 });
 
 test('plugin save retries keep their original version and never fall back to ordinary writes', async () => {
-  const { createAutosave } = await import('../frontend/src/workspace/autosave.js');
-  const { createWriteCoordinator } = await import('../frontend/src/workspace/write-coordinator.js');
+  const { createAutosave } = await import('../src/frontend/src/workspace/autosave.js');
+  const { createWriteCoordinator } = await import('../src/frontend/src/workspace/write-coordinator.js');
   const requests = [];
   const deps = await harness({
     window: { LNPluginTransport: { async request(id, path, method, body) {
@@ -67,7 +67,7 @@ test('plugin save retries keep their original version and never fall back to ord
 });
 
 test('local and desktop note notifications are delivered once in either order', async () => {
-  const { createPluginHost } = await import('../frontend/src/workspace/plugin-host.js');
+  const { createPluginHost } = await import('../src/frontend/src/workspace/plugin-host.js');
   const events = [];
   const { pluginEvent } = createPluginHost({ window: { dispatchEvent: event => events.push(event.detail) } });
   const emit = payload => pluginEvent('note:change', payload);
@@ -83,7 +83,7 @@ test('local and desktop note notifications are delivered once in either order', 
 });
 
 async function notifySelected(type, api) {
-  const { createWorkspaceEvents } = await import('../frontend/src/workspace/events.js');
+  const { createWorkspaceEvents } = await import('../src/frontend/src/workspace/events.js');
   const versions = [];
   const deps = await harness({
     window: {
@@ -115,9 +115,9 @@ test('deleted note notifications survive a failed refresh or a missing selected 
 });
 
 test('search navigation stays selected through rerenders and switches back on note navigation', async () => {
-  const { createSidebar } = await import('../frontend/src/workspace/sidebar.js');
-  const { createNavigation } = await import('../frontend/src/workspace/navigation.js');
-  const { createWorkspaceState } = await import('../frontend/src/workspace/state.js');
+  const { createSidebar } = await import('../src/frontend/src/workspace/sidebar.js');
+  const { createNavigation } = await import('../src/frontend/src/workspace/navigation.js');
+  const { createWorkspaceState } = await import('../src/frontend/src/workspace/state.js');
   const active = new Set();
   const deps = {
     state: createWorkspaceState(60), writes: {}, tr: String, icon: String, esc: String, clampChars: String,
@@ -138,7 +138,7 @@ test('search navigation stays selected through rerenders and switches back on no
 });
 
 test('write failures release the queue and reported errors do not produce duplicate notices', async () => {
-  const { createWriteCoordinator } = await import('../frontend/src/workspace/write-coordinator.js');
+  const { createWriteCoordinator } = await import('../src/frontend/src/workspace/write-coordinator.js');
   const writes = {};
   const notices = [];
   let failure = new Error('sync failure');
@@ -159,8 +159,8 @@ test('write failures release the queue and reported errors do not produce duplic
 });
 
 async function historyHarness() {
-  const { createHistory } = await import('../frontend/src/workspace/history.js');
-  const { createWriteCoordinator } = await import('../frontend/src/workspace/write-coordinator.js');
+  const { createHistory } = await import('../src/frontend/src/workspace/history.js');
+  const { createWriteCoordinator } = await import('../src/frontend/src/workspace/write-coordinator.js');
   const state = { note: { id: 'n1', title: 'Title', content: 'Original', version: 3 } };
   const fields = { docTitle: { value: 'Title' }, docBody: { value: 'Original' } };
   const writes = {};
@@ -217,7 +217,7 @@ test('autosave waits for history writes before saving a newer editor buffer', as
 });
 
 test('placeholder cleanup protects notes referenced by pending AI drafts', async () => {
-  const { createNoteActions } = await import('../frontend/src/workspace/note-actions.js');
+  const { createNoteActions } = await import('../src/frontend/src/workspace/note-actions.js');
   const state = { scope: 'all', chosen: new Set(), notes: [] };
   let protectedNote = true;
   const removed = [];

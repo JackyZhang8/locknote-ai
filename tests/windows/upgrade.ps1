@@ -31,7 +31,7 @@ try {
     'preserve plugin configuration' | Set-Content (Join-Path $pluginDir 'config.txt')
     $pluginBefore=Get-DataSnapshot $pluginDir
     Install-Package $NewPackage (Join-Path $EvidenceDir 'new-install.log')
-    $appExe=(Get-Content wails.json -Raw | ConvertFrom-Json).outputfilename+'.exe'
+    $appExe=(Get-Content src/wails.json -Raw | ConvertFrom-Json).outputfilename+'.exe'
     Test-InstalledApplication $OldInstallDir $appExe
     $newLogs=Join-Path $EvidenceDir 'new';New-Item -ItemType Directory -Force $newLogs | Out-Null
     Test-ApplicationStartup (Join-Path $OldInstallDir $appExe) $data $newLogs -ExpectedNote $originalNote

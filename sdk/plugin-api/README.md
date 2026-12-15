@@ -16,7 +16,7 @@ export default {
 To use in a separate project, install the local declaration package with
 `npm install --save-dev /absolute/path/to/locknote-ai/sdk/plugin-api`.
 Import it with `import type`; there is no runtime module. Bundle the plugin into
-an ES module `main.js`, then package it with `go run ./tools/plugin-pack` from
+an ES module `main.js`, then package it with `go -C src run ./tools/plugin-pack` from
 the Locknote AI repository. See `docs/plugin-development.md` for the API contract,
 lifecycle, capability declarations, packaging, and trust model.
 

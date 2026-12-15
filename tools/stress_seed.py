@@ -7,7 +7,7 @@ thousands of sidebar rows, HTML-ish strings, orphan tags) and backend query
 performance (30k notes, 3k tags, 100k+ note_tags links).
 
 Schema, indexes, FTS and triggers are read verbatim from
-internal/store/*.sql (the same files the Go app embeds), so a generated
+src/internal/store/*.sql (the same files the Go app embeds), so a generated
 library is indistinguishable from a real one. Triggers are dropped during the
 bulk load and reinstalled afterwards by a single set-oriented rebuild of the
 materialised inverted lists (notes.tags_text / tags.note_ids / counts) plus a
@@ -46,10 +46,10 @@ import time
 from datetime import datetime, timedelta, timezone
 
 # The schema is shared verbatim with the Go application (go:embed in
-# internal/store/indexes.go), so a library written straight into SQLite has
+# src/internal/store/indexes.go), so a library written straight into SQLite has
 # exactly the same tables, indexes, FTS index and triggers as a real one.
 SQL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                       "..", "internal", "store")
+                       "..", "src", "internal", "store")
 SQL_FILES = ("schema_v3.sql", "indexes_v3.sql", "fts_v3.sql")
 REBUILD_FILES = ("rebuild_v3.sql", "triggers_v3.sql", "fts_triggers_v3.sql")
 SCHEMA_VERSION = 3

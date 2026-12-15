@@ -2,7 +2,7 @@ const {test, before}=require('node:test');
 const assert=require('node:assert/strict');
 let formatDateLabel;
 before(async () => {
-  ({ formatDateLabel } = await import('../frontend/src/workspace/date-label.js'));
+  ({ formatDateLabel } = await import('../src/frontend/src/workspace/date-label.js'));
 });
 function label(now,stamp,zone='Asia/Shanghai'){
   const previous = process.env.TZ;

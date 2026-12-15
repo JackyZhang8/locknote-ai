@@ -46,7 +46,7 @@ func TestPackRejectsSymlinks(t *testing.T) {
 func TestRepositoryExamplesCanBeInstalledAndEnabled(t *testing.T) {
 	for _, example := range []string{"outline", "note-checker"} {
 		t.Run(example, func(t *testing.T) {
-			archive, err := pack(filepath.Join("..", "..", "examples", "plugins", example), t.TempDir())
+			archive, err := pack(filepath.Join("..", "..", "..", "examples", "plugins", example), t.TempDir())
 			if err != nil {
 				t.Fatal(err)
 			}

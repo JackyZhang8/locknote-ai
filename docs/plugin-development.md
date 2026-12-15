@@ -40,9 +40,9 @@
 仓库已包含无额外 npm 依赖的示例：
 
 ```bash
-go run ./tools/plugin-pack -dir examples/plugins/outline -out dist/plugins
-go run ./tools/plugin-pack -dir examples/plugins/note-checker -out dist/plugins
-go run ./tools/plugin-pack -dir examples/plugins/ai-assistant -out dist/plugins
+go -C src run ./tools/plugin-pack -dir ../examples/plugins/outline -out ../dist/plugins
+go -C src run ./tools/plugin-pack -dir ../examples/plugins/note-checker -out ../dist/plugins
+go -C src run ./tools/plugin-pack -dir ../examples/plugins/ai-assistant -out ../dist/plugins
 ```
 
 生成：
@@ -229,10 +229,10 @@ SDK 将创建参数 `NoteCreateInput` 和更新参数 `NoteUpdateInput` 分开�
 ## 验证命令与范围
 
 ```bash
-npm --prefix frontend test
-npm --prefix frontend run build
-go test ./...
-go vet ./...
+npm --prefix src/frontend test
+npm --prefix src/frontend run build
+go -C src test ./...
+go -C src vet ./...
 ```
 
 自动测试覆盖 ZIP 边界、安装状态、认证、版本冲突、生命周期、视图清理、快捷键和示例注册。真实桌面还需验证拖放、输入法、焦点、Worker、选区撤销、窗口关闭与各系统 WebView 行为。不能用自动化通过代替跨平台实际验收。

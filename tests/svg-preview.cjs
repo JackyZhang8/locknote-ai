@@ -5,7 +5,7 @@ const vm=require('node:vm');
 test('failed diagram loading can be retried without blocking ordinary preview',async()=>{
  const listeners={};const window={};
  const document={addEventListener:(name,handler)=>{listeners[name]=handler}};
- vm.runInNewContext(fs.readFileSync('frontend/src/runtime/diagrams.js','utf8'),{window,document});
+ vm.runInNewContext(fs.readFileSync('src/frontend/src/runtime/diagrams.js','utf8'),{window,document});
  const output={textContent:''};
  const block={dataset:{diagram:'mermaid'},isConnected:true,querySelector:selector=>selector.includes('code')?{textContent:'graph TD; A-->B'}:output};
  window.LNDiagrams.render({querySelectorAll:()=>[block]});
@@ -14,7 +14,7 @@ test('failed diagram loading can be retried without blocking ordinary preview',a
  assert.equal(block.dataset.rendering,undefined);
 });
 const window={LNSVG:{sanitize:source=>source}};
-vm.runInNewContext(fs.readFileSync('frontend/src/runtime/markdown.js','utf8'),{window});
+vm.runInNewContext(fs.readFileSync('src/frontend/src/runtime/markdown.js','utf8'),{window});
 test('SVG blocks get a safe image preview and source disclosure',()=>{
  const svg='<svg xmlns="http://www.w3.org/2000/svg"><rect width="20" height="20"/></svg>';
  const fenced=['```svg',svg,'```'].join(String.fromCharCode(10));

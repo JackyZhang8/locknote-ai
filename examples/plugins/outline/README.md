@@ -3,7 +3,7 @@
 在仓库根目录执行：
 
 ```bash
-go run ./tools/plugin-pack -dir examples/plugins/outline -out dist/plugins
+go -C src run ./tools/plugin-pack -dir ../examples/plugins/outline -out ../dist/plugins
 ```
 
 将生成的 ZIP 拖入桌面应用“设置 → 插件”，确认安装后启用。点击“大纲”按钮或使用 `⌘/Ctrl + Alt + O` 打开右侧栏，点击标题定位到编辑器对应行。左侧菜单仅保留一个“笔记大纲”入口，点击后在应用右侧打开面板。

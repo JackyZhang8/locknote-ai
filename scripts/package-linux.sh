@@ -2,14 +2,14 @@
 # Run on the Ubuntu release runner after the desktop build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version="$(tr -d '\r\n' < VERSION)"
+version="$(tr -d '\r\n' < src/VERSION)"
 version="${version#v}"
 name="locknote-ai-${version}-linux"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p dist "$work/deb/DEBIAN" "$work/deb/usr/bin" "$work/deb/usr/share/applications" "$work/deb/usr/share/icons/hicolor/256x256/apps" "$work/deb/usr/share/doc/locknote-ai"
-install -m755 build/bin/locknote-ai "$work/deb/usr/bin/locknote-ai"
-install -m644 build/appicon.png "$work/deb/usr/share/icons/hicolor/256x256/apps/locknote-ai.png"
+install -m755 src/build/bin/locknote-ai "$work/deb/usr/bin/locknote-ai"
+install -m644 src/build/appicon.png "$work/deb/usr/share/icons/hicolor/256x256/apps/locknote-ai.png"
 install -m644 LICENSE "$work/deb/usr/share/doc/locknote-ai/copyright"
 cat > "$work/deb/usr/share/applications/locknote-ai.desktop" <<'DESKTOP'
 [Desktop Entry]
@@ -38,7 +38,7 @@ appdir="$work/LocknoteAI.AppDir"
 mkdir -p "$appdir/usr"
 cp -R "$work/deb/usr/." "$appdir/usr/"
 cp "$work/deb/usr/share/applications/locknote-ai.desktop" "$appdir/"
-cp build/appicon.png "$appdir/locknote-ai.png"
+cp src/build/appicon.png "$appdir/locknote-ai.png"
 cat > "$appdir/AppRun" <<'APPRUN'
 #!/bin/sh
 appdir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"

@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag="$(tr -d '\r\n' < VERSION)"
+          tag="$(tr -d '\r\n' < src/VERSION)"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid VERSION" >&2; exit 1; }
           if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "$tag" ]]; then
             echo "Release tag must match VERSION ($tag)" >&2
@@ -65,7 +65,8 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -73,11 +74,11 @@ jobs:
           node-version: "20"
 
       - name: Install frontend dependencies
-        working-directory: frontend
+        working-directory: src/frontend
         run: npm ci
 
       - name: Build frontend assets
-        working-directory: frontend
+        working-directory: src/frontend
         run: npm run build
 
       - name: Install Linux deps
@@ -142,6 +143,7 @@ jobs:
           (Join-Path $env:WIX 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Build
+        working-directory: src
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
@@ -162,9 +164,9 @@ jobs:
           set -euo pipefail
 
           KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
-          APP_PATH="$(find build/bin -maxdepth 1 -name "*.app" -type d | head -n 1)"
+          APP_PATH="$(find src/build/bin -maxdepth 1 -name "*.app" -type d | head -n 1)"
           if [ -z "$APP_PATH" ]; then
-            echo "No .app bundle found in build/bin" >&2
+            echo "No .app bundle found in src/build/bin" >&2
             exit 1
           fi
 
@@ -243,7 +245,7 @@ jobs:
           name: windows-diagnostics
           path: |
             windows-evidence/
-            build/packaging/*.wixobj
+            src/build/packaging/*.wixobj
             dist/*.msi
             dist/*.exe
           if-no-files-found: warn
@@ -257,7 +259,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          APP_PATH="$(find build/bin -maxdepth 1 -name "*.app" -type d | head -n 1)"
+          APP_PATH="$(find src/build/bin -maxdepth 1 -name "*.app" -type d | head -n 1)"
           test -n "$APP_PATH"
           name="locknote-ai-${RELEASE_VERSION}-${ARTIFACT_SUFFIX}"
           staging="$(mktemp -d)"

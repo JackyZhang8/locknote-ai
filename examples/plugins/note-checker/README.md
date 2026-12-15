@@ -3,7 +3,7 @@
 在仓库根目录执行：
 
 ```bash
-go run ./tools/plugin-pack -dir examples/plugins/note-checker -out dist/plugins
+go -C src run ./tools/plugin-pack -dir ../examples/plugins/note-checker -out ../dist/plugins
 ```
 
 在桌面应用“设置 → 插件”安装并启用。点击“检查”或使用 `⌘/Ctrl + Alt + L` 打开底部面板；命令列表还提供主工作区视图和清理行尾空格。

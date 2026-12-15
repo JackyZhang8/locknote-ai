@@ -29,7 +29,7 @@ function appHarness(fetch, timers = {setTimeout, clearTimeout}) {
   return {app:window.testApp,rows:element('rows'),element,window};
 }
 test('editor shortcuts respect composition and read-only notes, then replace the selected range', async () => {
-  const { createEditorControls } = await import('../frontend/src/workspace/editor-controls.js');
+  const { createEditorControls } = await import('../src/frontend/src/workspace/editor-controls.js');
   const state = { note: { deletedAt: 'yesterday' } };
   const body = { value: 'abc', selectionStart: 1, selectionEnd: 2, focus() {} };
   let saves = 0;
@@ -50,7 +50,7 @@ test('editor shortcuts respect composition and read-only notes, then replace the
   assert.equal(saves, 1);
 });
 test('opening activity requests once and ignores older results', async () => {
-  const { createMcpDrawer } = await import('../frontend/src/workspace/mcp-drawer.js');
+  const { createMcpDrawer } = await import('../src/frontend/src/workspace/mcp-drawer.js');
   const pending = [], rendered = [];
   const drawer = createMcpDrawer({
     state: {}, tr: String, esc: String, dateLabel: String,
@@ -69,7 +69,7 @@ test('opening activity requests once and ignores older results', async () => {
   assert.match(rendered[0], /new/);
 });
 test('form submissions are single-flight and stale failures cannot change the next dialog', async () => {
-  const { createForms } = await import('../frontend/src/workspace/forms.js');
+  const { createForms } = await import('../src/frontend/src/workspace/forms.js');
   const fields = new Map();
   function element(id) {
     if (!fields.has(id)) fields.set(id, { classList: { add() {}, remove() {}, toggle() {} }, focus() {} });
@@ -114,7 +114,7 @@ test('superseded sidebar reads cannot roll back newer tags or counts', async () 
   assert.equal(app.state.stats.total, 9);
 });
 test('workspace deadlines cover body reads and distinguish cancellation from timeout', async () => {
-  const { createApi } = await import('../frontend/src/workspace/api.js');
+  const { createApi } = await import('../src/frontend/src/workspace/api.js');
   const api = createApi({ tr: String, fetch: async (url, { signal }) => ({
     ok: true, status: 200, json: () => new Promise((resolve, reject) => {
       signal.addEventListener('abort', () => reject(signal.reason));
@@ -129,7 +129,7 @@ test('workspace deadlines cover body reads and distinguish cancellation from tim
   await assert.rejects(api('/notes', { signal: caller.signal }), { name: 'AbortError' });
 });
 test('workspace requests preserve HTTP errors and reject malformed success responses', async () => {
-  const { createApi } = await import('../frontend/src/workspace/api.js');
+  const { createApi } = await import('../src/frontend/src/workspace/api.js');
   const request = response => createApi({ tr: String, fetch: async () => response })('/notes');
   assert.equal(await request({ status: 204 }), null);
   await assert.rejects(request({ status: 409, ok: false, json: async () => ({ code: 'conflict', error: 'changed' }) }),
@@ -145,14 +145,14 @@ test('workspace requests preserve HTTP errors and reject malformed success respo
   }
 });
 test('library transfers reject unsupported files before requesting a write', async () => {
-  const {createLibraryTransfers} = await import('../frontend/src/workspace/library-transfers.js');
+  const {createLibraryTransfers} = await import('../src/frontend/src/workspace/library-transfers.js');
   const notices = [];
   const transfers = createLibraryTransfers({tr:text => text, toast:text => notices.push(text)});
   await transfers.importNoteFiles([{name:'sample.pdf'}]);
   assert.deepEqual(notices, ['只支持 Markdown 或 ZIP']);
 });
 test('trash cleanup requires a terminal record and surfaces storage errors', async t => {
-  const {createLibraryTransfers} = await import('../frontend/src/workspace/library-transfers.js');
+  const {createLibraryTransfers} = await import('../src/frontend/src/workspace/library-transfers.js');
   const messages = [], responses = [
     '{"total":3,"deleted":1,"remaining":2}\n',
     '{"total":3,"deleted":1,"remaining":2,"error":"磁盘空间不足，请释放空间后重试。"}\n',
@@ -170,7 +170,7 @@ test('trash cleanup requires a terminal record and surfaces storage errors', asy
   assert.equal(refreshed, 3);
 });
 test('a failed import unlocks retry and only a successful batch refreshes the workspace', async t => {
-  const {createLibraryTransfers} = await import('../frontend/src/workspace/library-transfers.js');
+  const {createLibraryTransfers} = await import('../src/frontend/src/workspace/library-transfers.js');
   const fields = {importPick:{}, importStatus:{}, importDuplicates:{value:'replace'}};
   const calls = [];
   let refreshed = 0;
@@ -191,7 +191,7 @@ test('a failed import unlocks retry and only a successful batch refreshes the wo
   assert.deepEqual(calls, Array(2).fill(['/api/import?atomic=1&duplicates=replace', 'POST', 'note.md']));
 });
 test('workspace preferences, selection and pending pages belong to one instance', async () => {
-  const {createWorkspaceState, createListRequests} = await import('../frontend/src/workspace/state.js');
+  const {createWorkspaceState, createListRequests} = await import('../src/frontend/src/workspace/state.js');
   const first = createWorkspaceState(60);
   const second = createWorkspaceState(60);
   first.prefs.theme = 'changed';
@@ -211,8 +211,8 @@ test('workspace preferences, selection and pending pages belong to one instance'
   assert.equal(first.loading, false);
 });
 test('sidebar expands to the selected tag and keeps scroll position when growing', async () => {
-  const { createSidebar } = await import('../frontend/src/workspace/sidebar.js');
-  const { createWorkspaceState } = await import('../frontend/src/workspace/state.js');
+  const { createSidebar } = await import('../src/frontend/src/workspace/sidebar.js');
+  const { createWorkspaceState } = await import('../src/frontend/src/workspace/state.js');
   const state = createWorkspaceState(2);
   state.tags = Array.from({ length: 8 }, (_, id) => ({ id, name: 'tag' + id, count: 1 }));
   state.scope = 'tag:' + state.tags[4].name;
@@ -288,7 +288,7 @@ test('superseded searches abort without resetting the next loading state', async
   assert.equal(app.state.loading, false);
 });
 test('workspace subscriptions release once and reconnect on resume', async () => {
-  const { createWorkspaceEvents } = await import('../frontend/src/workspace/events.js');
+  const { createWorkspaceEvents } = await import('../src/frontend/src/workspace/events.js');
   const window = { LNListPerformance: performanceTools };
   const app = createWorkspaceEvents({
     window, listRequests: { cancel() {} }, $: () => ({ classList: { remove() {} } })
@@ -303,7 +303,7 @@ test('workspace subscriptions release once and reconnect on resume', async () =>
   assert.equal(active, 1);
 });
 test('SSE ready reconciles missed changes once after repeated connection errors', async () => {
-  const {createWorkspaceEvents} = await import('../frontend/src/workspace/events.js');
+  const {createWorkspaceEvents} = await import('../src/frontend/src/workspace/events.js');
   let stream, queued = 0, refreshed = 0;
   const state = {selectedId:'n', note:{id:'n', version:1}};
   const events = createWorkspaceEvents({
@@ -333,7 +333,7 @@ test('SSE ready reconciles missed changes once after repeated connection errors'
   assert.equal(queued, 1);
 });
 test('preview size checks use UTF-8 bytes including pairs and unpaired surrogates', async () => {
-  const {exceedsPreviewLimit} = await import('../frontend/src/workspace/editor.js');
+  const {exceedsPreviewLimit} = await import('../src/frontend/src/workspace/editor.js');
   for (const text of ['ASCII', '中文', 'é', 'a😀b', '\ud800', '\udc00']) {
     const bytes = Buffer.byteLength(text);
     assert.equal(exceedsPreviewLimit(text, bytes), false);
@@ -398,7 +398,7 @@ function draftStorage() {
     getItem:key => data.get(key), setItem:(key,value) => data.set(key,value), removeItem:key => data.delete(key)};
 }
 test('copying a draft keeps changes written by another window during the request', async () => {
-  const { createDrafts } = await import('../frontend/src/workspace/drafts.js');
+  const { createDrafts } = await import('../src/frontend/src/workspace/drafts.js');
   const storage = draftStorage();
   const key = 'locknote.draft.v1:db:other:n1';
   const draft = { noteId: 'n1', baseVersion: 1, title: '', content: 'first' };
@@ -414,7 +414,7 @@ test('copying a draft keeps changes written by another window during the request
   assert.equal(drafts.recoveryDrafts()[0].content, 'second');
 });
 async function draftHarness(storage, api) {
-  const { createDrafts } = await import('../frontend/src/workspace/drafts.js');
+  const { createDrafts } = await import('../src/frontend/src/workspace/drafts.js');
   const state = {};
   const fields = { docTitle: { value: '' }, docBody: { value: '' } };
   const element = id => fields[id];
@@ -548,7 +548,7 @@ test('editor conflict retains local draft and saves a copy only after confirmati
   assert.equal(app.state.note.id, 'copy');
 });
 test('pin and move use the menu snapshot version and never replay a conflict', async () => {
-  const {createNoteActions} = await import('../frontend/src/workspace/note-actions.js');
+  const {createNoteActions} = await import('../src/frontend/src/workspace/note-actions.js');
   const requests = [], messages = [];
   const state = {note:{id:'n', version:8}};
   const actions = createNoteActions({
@@ -681,7 +681,7 @@ test('write timeout survives restart and recovery preserves the competing versio
   assert.equal(storage.length, 0);
 });
 test('disconnect invalidates old desktop callbacks and pending detail responses', async () => {
-  const { createWorkspaceEvents } = await import('../frontend/src/workspace/events.js');
+  const { createWorkspaceEvents } = await import('../src/frontend/src/workspace/events.js');
   const subscriptions = [];
   const state = { selectedId: 'n', note: { id: 'n', version: 1 } };
   let readSignal;
@@ -713,7 +713,7 @@ test('disconnect invalidates old desktop callbacks and pending detail responses'
   events.disconnectEvents();
 });
 test('disposed autosave cannot schedule a retry after a late network failure', async () => {
-  const { createAutosave } = await import('../frontend/src/workspace/autosave.js');
+  const { createAutosave } = await import('../src/frontend/src/workspace/autosave.js');
   let reject;
   const state = { note: { id: 'n', title: '', content: '', version: 1 } };
   const autosave = createAutosave({
@@ -799,7 +799,7 @@ test('growing the viewport fills new rows immediately and unchanged windows pres
  assert.equal((rows.innerHTML.match(/data-id=/g)||[]).length,initialCount);
 });
 test('backup reader checks the Go ZIP footer and releases the stream', async () => {
-  const {readBackup} = await import('../frontend/src/workspace/backup-stream.js');
+  const {readBackup} = await import('../src/frontend/src/workspace/backup-stream.js');
   const bytes = Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(26), Buffer.from('PK\x01\x02'), Buffer.alloc(42),
     Buffer.from('504b050600000000010001002e0000001e0000000000', 'hex')]);
   for (const [body, length] of [[bytes.subarray(0,-1), 0], [bytes, bytes.length+1], [bytes, 0]]) {
@@ -822,7 +822,7 @@ test('backup reader checks the Go ZIP footer and releases the stream', async () 
   }
 });
 test('import distinguishes unknown outcome, storage rejection and refresh failure', async t => {
-  const {createLibraryTransfers} = await import('../frontend/src/workspace/library-transfers.js');
+  const {createLibraryTransfers} = await import('../src/frontend/src/workspace/library-transfers.js');
   const fields = {importPick:{}, importStatus:{}, importDuplicates:{value:'skip'}};
   const responses = [new Response('{}'), new Response('', {status:507}), Response.json({created:1, skipped:0})];
   t.mock.method(globalThis, 'fetch', async () => responses.shift());
@@ -835,7 +835,7 @@ test('import distinguishes unknown outcome, storage rejection and refresh failur
   }
 });
 test('disposing transfers aborts an import and ignores a late success', async t => {
-  const {createLibraryTransfers} = await import('../frontend/src/workspace/library-transfers.js');
+  const {createLibraryTransfers} = await import('../src/frontend/src/workspace/library-transfers.js');
   const fields = {importPick:{}, importStatus:{}, importDuplicates:{value:'skip'}};
   let signal, finish;
   const events = [];
@@ -849,7 +849,7 @@ test('disposing transfers aborts an import and ignores a late success', async t 
   assert.deepEqual(events, []);
 });
 test('trash cleanup rejects malformed terminal records with or without streaming', async t => {
-  const {createLibraryTransfers} = await import('../frontend/src/workspace/library-transfers.js');
+  const {createLibraryTransfers} = await import('../src/frontend/src/workspace/library-transfers.js');
   const messages = [];
   const records = ['{"done":true}', '{"total":1,"deleted":1,"remaining":0,"done":true}\nbroken'];
   const responses = records.flatMap(text => [new Response(text), {ok:true, text:async () => text}]);
@@ -864,7 +864,7 @@ test('trash cleanup rejects malformed terminal records with or without streaming
   assert.ok(bodies.every(body => !body.locked));
 });
 test('backup disconnect, disk failure and cancellation abort the writer and unlock the stream', async () => {
-  const {readBackup} = await import('../frontend/src/workspace/backup-stream.js');
+  const {readBackup} = await import('../src/frontend/src/workspace/backup-stream.js');
   for (const fault of ['network', 'disk', 'cancel']) {
     const events = [];
     const controller = new AbortController();
@@ -887,7 +887,7 @@ test('backup disconnect, disk failure and cancellation abort the writer and unlo
   }
 });
 test('export rejects duplicate requests and allows retry after truncated fallback download', async t => {
-  const {createLibraryTransfers} = await import('../frontend/src/workspace/library-transfers.js');
+  const {createLibraryTransfers} = await import('../src/frontend/src/workspace/library-transfers.js');
   const messages = [];
   const element = {style:{}, classList:{add() {}, remove() {}}, addEventListener() {}, removeEventListener() {}, querySelector:() => element};
   const fetchMock = t.mock.method(globalThis, 'fetch', async () => ({ok:true, headers:new Headers(), blob:async () => new Blob(['short'])}));
@@ -898,7 +898,7 @@ test('export rejects duplicate requests and allows retry after truncated fallbac
   assert.deepEqual(messages, Array(2).fill('备份文件不完整，请重新导出'));
 });
 test('desktop subscriptions stay single even when the bridge returns no disposer', async () => {
-  const {createWorkspaceEvents} = await import('../frontend/src/workspace/events.js');
+  const {createWorkspaceEvents} = await import('../src/frontend/src/workspace/events.js');
   const callbacks = [];
   let queued = 0, cancelled = 0;
   const events = createWorkspaceEvents({
@@ -912,7 +912,7 @@ test('desktop subscriptions stay single even when the bridge returns no disposer
   assert.deepEqual([callbacks.length, queued, cancelled], [1, 1, 1]);
 });
 test('cancelled preference reads never restore defaults or apply stale settings', async () => {
-  const {createSettings} = await import('../frontend/src/workspace/settings.js');
+  const {createSettings} = await import('../src/frontend/src/workspace/settings.js');
   for (const fail of [false, true]) {
     const state = {prefs:{theme:'dark'}};
     const controller = new AbortController();
@@ -928,7 +928,7 @@ test('cancelled preference reads never restore defaults or apply stale settings'
   }
 });
 test('preferences and token bursts use independent cancellable refresh queues', async () => {
-  const {createWorkspaceEvents} = await import('../frontend/src/workspace/events.js');
+  const {createWorkspaceEvents} = await import('../src/frontend/src/workspace/events.js');
   const jobs = new Set(), calls = [];
   const events = createWorkspaceEvents({
     window:{LNListPerformance:{createQueue(run) {
@@ -951,7 +951,7 @@ test('preferences and token bursts use independent cancellable refresh queues', 
   assert.equal(jobs.size, 0);
 });
 test('long-running workspace coalesces 50000 changes and releases 1000 paused queues', async () => {
-  const {createWorkspaceEvents} = await import('../frontend/src/workspace/events.js');
+  const {createWorkspaceEvents} = await import('../src/frontend/src/workspace/events.js');
   const jobs = new Set(), delivered = new Map();
   let subscriber, refreshes = 0, subscriptions = 0;
   const events = createWorkspaceEvents({
@@ -1083,7 +1083,7 @@ test('normalized no-op title saves accept an unchanged revision', async () => {
   assert.equal(app.state.savePhase, 'clean');
 });
 test('draft quota failure preserves the previous checkpoint and offers download until storage recovers', async () => {
-  const {createDrafts} = await import('../frontend/src/workspace/drafts.js');
+  const {createDrafts} = await import('../src/frontend/src/workspace/drafts.js');
   const storage = draftStorage(), notices = [], downloads = [];
   const state = {system:{dbPath:'isolated'}, note:{id:'n',version:1}};
   let text = 'first';
@@ -1101,7 +1101,7 @@ test('draft quota failure preserves the previous checkpoint and offers download 
   assert.equal(downloads.at(-1), false);
 });
 test('backup buffer limit rejects oversized headers and stops unknown-length downloads', async () => {
-  const {readBackup} = await import('../frontend/src/workspace/backup-stream.js');
+  const {readBackup} = await import('../src/frontend/src/workspace/backup-stream.js');
   for (const total of [0, 9]) {
     let cancelled = false;
     const body = new ReadableStream({pull(controller) { controller.enqueue(new Uint8Array(5)); }, cancel() { cancelled = true; }});
@@ -1112,7 +1112,7 @@ test('backup buffer limit rejects oversized headers and stops unknown-length dow
   await assert.rejects(readBackup({blob:assert.fail}, 9, () => {}, 'invalid', null, null, 8), {code:'backup_too_large'});
 });
 test('event overflow keeps selected note, recent changes and one library invalidation', async () => {
-  const {createWorkspaceEvents} = await import('../frontend/src/workspace/events.js');
+  const {createWorkspaceEvents} = await import('../src/frontend/src/workspace/events.js');
   const changes = [], state = {selectedId:'selected', note:{id:'selected', version:1}};
   const events = createWorkspaceEvents({state, writes:{}, window:{LNListPerformance:{createQueue:() => () => {}}},
     hasUnsaved:() => false, refreshAll:async () => {}, selectionVersion:() => 1, renderEditor() {},

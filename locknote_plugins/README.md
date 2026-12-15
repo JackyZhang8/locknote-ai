@@ -13,7 +13,7 @@
 | `dev.locknote.outline-0.1.1.zip` | 笔记大纲 |
 | `dev.locknote.note-checker-0.1.1.zip` | 笔记检查 |
 
-ZIP 由仓库 `tools/plugin-pack` 从当前示例源码生成，包含 `manifest.json`、代码、样式、文档与许可证；可直接用于现有 ZIP 安装流程。示例在当前 v0.1.1 宿主下打包，目录中的 `minAppVersion`、`apiVersion`、`capabilities` 原样取自包内清单。
+ZIP 由仓库 `src/tools/plugin-pack` 从当前示例源码生成，包含 `manifest.json`、代码、样式、文档与许可证；可直接用于现有 ZIP 安装流程。示例在当前 v0.1.1 宿主下打包，目录中的 `minAppVersion`、`apiVersion`、`capabilities` 原样取自包内清单。
 
 ## JSON 约定
 

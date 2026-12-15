@@ -70,11 +70,13 @@ Each release includes `SHA256SUMS`. On macOS, drag the app into Applications. On
 
 ### Build and CLI
 
+Run these commands from the repository root; the Go module and Wails project live in `src/`.
+
 ~~~bash
-npm --prefix frontend ci          # Install locked frontend dependencies
-npm --prefix frontend run build   # Generate embedded frontend/dist/ assets
-wails build -skipbindings          # Desktop output: build/bin/
-go build -o /tmp/locknote-ai .     # Build the executable
+npm --prefix src/frontend ci              # Install locked frontend dependencies
+npm --prefix src/frontend run build       # Generate embedded src/frontend/dist/ assets
+(cd src && wails build -skipbindings)     # Desktop output: src/build/bin/
+go -C src build -o /tmp/locknote-ai .     # Build the executable
 /tmp/locknote-ai serve            # HTTP/MCP server without a window
 /tmp/locknote-ai stdio            # MCP stdio transport
 /tmp/locknote-ai token -new default # Rotate the global token
@@ -167,34 +169,34 @@ Relevant notes and messages are sent to your configured provider. API keys and c
 
 ~~~bash
 ./dev.sh
-npm --prefix frontend run build
-npm --prefix frontend test
-go test ./...
-go vet ./...
-wails build -skipbindings
+npm --prefix src/frontend run build
+npm --prefix src/frontend test
+go -C src test ./...
+go -C src vet ./...
+(cd src && wails build -skipbindings)
 ~~~
 
-The frontend uses React 18, TypeScript 5, Vite 5, and Tailwind CSS 3. The backend uses Go, Wails, and SQLite. Vite provides hot reload during development. Production assets under frontend/dist/ are embedded in the Go executable through go:embed, so build the frontend before the first Go test or build. Browser clients receive changes through SSE; the desktop app uses Wails events.
+The frontend uses React 18, TypeScript 5, Vite 5, and Tailwind CSS 3. The backend uses Go, Wails, and SQLite. Vite provides hot reload during development. Production assets under src/frontend/dist/ are embedded in the Go executable through go:embed, so build the frontend before the first Go test or build. Browser clients receive changes through SSE; the desktop app uses Wails events.
 
 | Path | Responsibility |
 | --- | --- |
-| main.go / gui.go | CLI, window, and service startup |
-| internal/store/ | SQLite, notes, notebooks, tags, history, and indexes |
-| internal/api/ | REST, import/export, and events |
-| internal/mcp/ | MCP tools, resources, prompts, and transports |
-| internal/plugins/ | Plugin installation, state, provider requests, and conversations |
-| frontend/src/plugins/ | Plugin runtime, views, and change review |
+| src/main.go / src/gui.go | CLI, window, and service startup |
+| src/internal/store/ | SQLite, notes, notebooks, tags, history, and indexes |
+| src/internal/api/ | REST, import/export, and events |
+| src/internal/mcp/ | MCP tools, resources, prompts, and transports |
+| src/internal/plugins/ | Plugin installation, state, provider requests, and conversations |
+| src/frontend/src/plugins/ | Plugin runtime, views, and change review |
 | sdk/plugin-api/ | TypeScript SDK types and API documentation |
 | examples/plugins/ | Three buildable plugin examples |
-| tools/plugin-pack/ | Plugin ZIP packaging tool |
-| internal/textutil/ | Markdown text helpers |
-| frontend/src/ | React UI, styles, business controllers, and diagram previews |
-| frontend/public/ | Icons and offline Mermaid dependencies |
-| frontend/dist/ | Vite output embedded by Go |
+| src/tools/plugin-pack/ | Plugin ZIP packaging tool |
+| src/internal/textutil/ | Markdown text helpers |
+| src/frontend/src/ | React UI, styles, business controllers, and diagram previews |
+| src/frontend/public/ | Icons and offline Mermaid dependencies |
+| src/frontend/dist/ | Vite output embedded by Go |
 | tests/ | Frontend regression tests |
-| build/ | Desktop resources and build output |
+| src/build/ | Desktop resources and build output |
 
-Read [AGENTS.md](AGENTS.md) before contributing. Mermaid and dependency licenses are listed in [LICENSES.txt](frontend/public/vendor/mermaid/LICENSES.txt).
+Read [AGENTS.md](AGENTS.md) before contributing. Mermaid and dependency licenses are listed in [LICENSES.txt](src/frontend/public/vendor/mermaid/LICENSES.txt).
 
 ## Security Boundaries
 
@@ -202,10 +204,10 @@ The server listens on loopback by default. MCP HTTP requires a Bearer token; RES
 
 ## Version Management
 
-Maintain the application version only in the root `VERSION` file. The frontend build synchronizes Wails packaging metadata; the UI, CLI, and MCP share this version. Run `npm --prefix frontend run build` before invoking `wails build` directly. Release tags must match `VERSION`.
+Maintain the application version only in `src/VERSION`. The frontend build synchronizes Wails packaging metadata; the UI, CLI, and MCP share this version. Run `npm --prefix src/frontend run build` before invoking `wails build` directly. Release tags must match `src/VERSION`.
 
 ## License
 
 This project is licensed under the [MIT License](LICENSE), allowing use, modification, and distribution, including commercial use, provided the copyright and license notices are retained. The software is provided without warranty.
 
-Third-party dependencies retain their own licenses. Notices for the bundled Mermaid distribution and its dependencies are included in [LICENSES.txt](frontend/public/vendor/mermaid/LICENSES.txt).
+Third-party dependencies retain their own licenses. Notices for the bundled Mermaid distribution and its dependencies are included in [LICENSES.txt](src/frontend/public/vendor/mermaid/LICENSES.txt).

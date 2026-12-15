@@ -70,11 +70,13 @@ GitHub Release 文件统一以 `locknote-ai-<版本号>-<平台>` 命名：
 
 ### 构建与命令行
 
+以下命令在仓库根目录执行；Go 模块与 Wails 项目位于 `src/`。
+
 ~~~bash
-npm --prefix frontend ci          # 安装锁定的前端依赖
-npm --prefix frontend run build   # 生成 Go 嵌入的 frontend/dist/
-wails build -skipbindings          # 桌面产物位于 build/bin/
-go build -o /tmp/locknote-ai .     # 构建可执行文件
+npm --prefix src/frontend ci              # 安装锁定的前端依赖
+npm --prefix src/frontend run build       # 生成 Go 嵌入的 src/frontend/dist/
+(cd src && wails build -skipbindings)     # 桌面产物位于 src/build/bin/
+go -C src build -o /tmp/locknote-ai .     # 构建可执行文件
 /tmp/locknote-ai serve            # HTTP／MCP 服务，不打开窗口
 /tmp/locknote-ai stdio            # MCP stdio 模式
 /tmp/locknote-ai token -new 默认  # 更换全局令牌
@@ -200,39 +202,39 @@ sqlite3 ~/.locknote-mcp/locknote.db
 
 ## 开发
 
-列表与搜索的摘要在新建、更新笔记时随事务写入。旧库不在启动时批量回填，缺失摘要时仍从正文生成；直接用 SQL 更新正文会使旧摘要失效。运行 `go test ./internal/store -run '^$' -bench '^BenchmarkNoteSummaryPage$' -benchmem` 可用相同的 40 篇合成笔记对比缓存命中与回退路径的耗时、分配字节和分配次数。该基准不访问用户笔记库。
+列表与搜索的摘要在新建、更新笔记时随事务写入。旧库不在启动时批量回填，缺失摘要时仍从正文生成；直接用 SQL 更新正文会使旧摘要失效。运行 `go -C src test ./internal/store -run '^$' -bench '^BenchmarkNoteSummaryPage$' -benchmem` 可用相同的 40 篇合成笔记对比缓存命中与回退路径的耗时、分配字节和分配次数。该基准不访问用户笔记库。
 
 ~~~bash
 ./dev.sh
-npm --prefix frontend run build
-npm --prefix frontend test
-go test ./...
-go vet ./...
-wails build -skipbindings
+npm --prefix src/frontend run build
+npm --prefix src/frontend test
+go -C src test ./...
+go -C src vet ./...
+(cd src && wails build -skipbindings)
 ~~~
 
-前端采用 React 18、TypeScript 5、Vite 5 和 Tailwind CSS 3，后端使用 Go、Wails 和 SQLite。开发时 Vite 提供热更新；正式构建将 frontend/dist/ 通过 go:embed 嵌入 Go 可执行文件，因此首次运行 Go 测试或构建前需先构建前端。浏览器使用 SSE，桌面使用 Wails 事件接收变更。
+前端采用 React 18、TypeScript 5、Vite 5 和 Tailwind CSS 3，后端使用 Go、Wails 和 SQLite。开发时 Vite 提供热更新；正式构建将 src/frontend/dist/ 通过 go:embed 嵌入 Go 可执行文件，因此首次运行 Go 测试或构建前需先构建前端。浏览器使用 SSE，桌面使用 Wails 事件接收变更。
 
 | 路径 | 职责 |
 | --- | --- |
-| main.go / gui.go | CLI、窗口和服务启动 |
-| internal/store/ | SQLite、笔记、分类、标签、历史和索引 |
-| internal/api/ | REST、导入导出和事件 |
-| internal/mcp/ | MCP 工具、资源、提示和传输 |
-| internal/plugins/ | 插件安装、状态、Provider 请求及会话存储 |
-| frontend/src/plugins/ | 插件运行时、视图与改动审阅 |
-| frontend/src/workspace/ | 工作区状态、列表请求生命周期、导入导出与回收站操作 |
+| src/main.go / src/gui.go | CLI、窗口和服务启动 |
+| src/internal/store/ | SQLite、笔记、分类、标签、历史和索引 |
+| src/internal/api/ | REST、导入导出和事件 |
+| src/internal/mcp/ | MCP 工具、资源、提示和传输 |
+| src/internal/plugins/ | 插件安装、状态、Provider 请求及会话存储 |
+| src/frontend/src/plugins/ | 插件运行时、视图与改动审阅 |
+| src/frontend/src/workspace/ | 工作区状态、列表请求生命周期、导入导出与回收站操作 |
 | sdk/plugin-api/ | TypeScript SDK 类型与接口说明 |
 | examples/plugins/ | 三个可打包的开发示例 |
-| tools/plugin-pack/ | 插件 ZIP 打包工具 |
-| internal/textutil/ | Markdown 文本辅助处理 |
-| frontend/src/ | React 页面、样式、业务控制器及图形预览 |
-| frontend/public/ | 图标与离线 Mermaid 依赖 |
-| frontend/dist/ | Vite 构建产物，由 Go 嵌入 |
+| src/tools/plugin-pack/ | 插件 ZIP 打包工具 |
+| src/internal/textutil/ | Markdown 文本辅助处理 |
+| src/frontend/src/ | React 页面、样式、业务控制器及图形预览 |
+| src/frontend/public/ | 图标与离线 Mermaid 依赖 |
+| src/frontend/dist/ | Vite 构建产物，由 Go 嵌入 |
 | tests/ | 前端回归测试 |
-| build/ | 桌面资源与构建产物 |
+| src/build/ | 桌面资源与构建产物 |
 
-贡献前请阅读 [AGENTS.md](AGENTS.md)。Mermaid 及依赖许可见 [LICENSES.txt](frontend/public/vendor/mermaid/LICENSES.txt)。
+贡献前请阅读 [AGENTS.md](AGENTS.md)。Mermaid 及依赖许可见 [LICENSES.txt](src/frontend/public/vendor/mermaid/LICENSES.txt)。
 
 ## 安全边界
 
@@ -240,13 +242,13 @@ wails build -skipbindings
 
 ## 版本维护
 
-版本号统一在根目录 `VERSION` 中维护。只修改该文件；前端构建会自动同步 `wails.json` 中的打包版本，界面、CLI 和 MCP 使用同一版本。手动运行 `wails build` 前先执行 `npm --prefix frontend run build`，发布标签必须与 `VERSION` 一致。
+版本号统一在 `src/VERSION` 中维护。只修改该文件；前端构建会自动同步 `src/wails.json` 中的打包版本，界面、CLI 和 MCP 使用同一版本。手动运行 `wails build` 前先执行 `npm --prefix src/frontend run build`，发布标签必须与 `src/VERSION` 一致。
 
 ## 稳定性验收
 
 - `check-db` 和 `repair-indexes` 支持 `-timeout 45m`，默认 30 分钟。先关闭所有实例。中断修复会回滚未提交事务，保留已经完成的备份。
 - 无法流式写盘时，ZIP 下载限制为 128 MiB。没有流接口且响应长度未知时，只能在浏览器生成 Blob 后检查。超大库请优先使用数据库备份。草稿存储失败时请用「导出当前草稿」保存最新编辑。
-- `go test ./internal/store ./internal/api -run '^$' -bench 'Benchmark(DeepPage|AtomicZIPImport|ExportPipeline)$' -benchtime=1x -count=1` 使用临时库；堆采样不包括原生内存和 WebView。
+- `go -C src test ./internal/store ./internal/api -run '^$' -bench 'Benchmark(DeepPage|AtomicZIPImport|ExportPipeline)$' -benchtime=1x -count=1` 使用临时库；堆采样不包括原生内存和 WebView。
 - macOS 原生窗口需要当前进程能访问 Quartz 图形会话。若启动时提示会话不可用，请登录桌面后从访达打开应用；SSH 或后台任务可显式运行 `locknote-ai serve`。预检失败会在创建数据目录和启动服务前退出。
 - macOS 登录桌面运行 `node tests/desktop-soak.cjs /path/to/locknote-ai 3600`。使用独立临时库，等待真实首屏标记，每 5 秒写入和搜索合成笔记，采样主进程 RSS，最后终止测试进程并检查数据库。该测试不涵盖 WebView 子进程、未保存的输入或系统休眠。
 
@@ -254,4 +256,4 @@ wails build -skipbindings
 
 本项目采用 [MIT License](LICENSE)，允许使用、修改和分发，包括商业用途；分发时须保留版权和许可声明。软件按原样提供，不附带担保。
 
-第三方依赖遵循各自的许可证。随应用分发的 Mermaid 及其依赖声明见 [LICENSES.txt](frontend/public/vendor/mermaid/LICENSES.txt)。
+第三方依赖遵循各自的许可证。随应用分发的 Mermaid 及其依赖声明见 [LICENSES.txt](src/frontend/public/vendor/mermaid/LICENSES.txt)。

@@ -7,21 +7,21 @@ test('only the macOS desktop reserves space above the logo',()=>{
   const classes=new Set();
   const window={navigator:{platform},runtime:desktop?{}:undefined};
   const document={documentElement:{classList:{toggle(name,on){if(on)classes.add(name);else classes.delete(name)}}},addEventListener(){}};
-  vm.runInNewContext(fs.readFileSync('frontend/src/runtime/window-controls.js','utf8'),{window,document});
+  vm.runInNewContext(fs.readFileSync('src/frontend/src/runtime/window-controls.js','utf8'),{window,document});
   window.LNWindowControls.syncDesktopLayout();
   assert.equal(classes.has('desktop'),desktop,platform);
   assert.equal(classes.has('desktop-macos'),mac,platform);
  }
- const css=fs.readFileSync('frontend/src/styles.css','utf8');
+ const css=fs.readFileSync('src/frontend/src/styles.css','utf8');
  assert.ok(css.includes('html.desktop.desktop-macos .titlebar-strip'));
  assert.ok(!css.includes('html.desktop .titlebar-strip'));
- const controller=fs.readFileSync('frontend/src/controller.js','utf8');
+ const controller=fs.readFileSync('src/frontend/src/controller.js','utf8');
  assert.ok(controller.includes('window.LNWindowControls.syncDesktopLayout()'));
 });
 test('double-click titlebar toggles native maximize only on blank titlebar',()=>{
  let listener, calls=0;
  const window={runtime:{WindowToggleMaximise(){calls++}}};
- vm.runInNewContext(fs.readFileSync('frontend/src/runtime/window-controls.js','utf8'),{window,document:{addEventListener(name,fn){assert.equal(name,'dblclick');listener=fn}}});
+ vm.runInNewContext(fs.readFileSync('src/frontend/src/runtime/window-controls.js','utf8'),{window,document:{addEventListener(name,fn){assert.equal(name,'dblclick');listener=fn}}});
  const target=(strip,interactive)=>({closest(selector){return selector==='.titlebar-strip'?strip:interactive}});
  listener({target:target(true,false),preventDefault(){}}); assert.equal(calls,1);
  listener({target:target(false,false),preventDefault(){}}); assert.equal(calls,1);
@@ -30,7 +30,7 @@ test('double-click titlebar toggles native maximize only on blank titlebar',()=>
  listener({target:target(true,false),preventDefault(){}}); assert.equal(calls,1);
 });
 test('workspace resumes once from the page cache and releases desktop resources on final exit', async () => {
-  const { createLifecycle } = await import('../frontend/src/workspace/lifecycle.js');
+  const { createLifecycle } = await import('../src/frontend/src/workspace/lifecycle.js');
   const window = new EventTarget();
   const calls = [];
   window.runtime = { EventsOn: () => () => calls.push('unsubscribe') };
@@ -61,7 +61,7 @@ test('viewport resize updates visible content synchronously without an extra ani
   requestAnimationFrame(){assert.fail('resize must not wait for another frame')}
  };
  const context={window,document:{addEventListener(){}}};
- vm.runInNewContext(fs.readFileSync('frontend/src/runtime/window-controls.js','utf8'),context);
+ vm.runInNewContext(fs.readFileSync('src/frontend/src/runtime/window-controls.js','utf8'),context);
  assert.equal(typeof window.LNWindowControls?.observeViewport,'function');
  const release=window.LNWindowControls.observeViewport({id:'rows'},()=>updates++);
  handlers.resize();assert.equal(updates,1);
@@ -69,7 +69,7 @@ test('viewport resize updates visible content synchronously without an extra ani
  release();assert.equal(disconnected,true);assert.equal(handlers.resize,undefined);
 });
 test('resume before initial readiness and repeated online events reconcile once per interruption', async () => {
-  const {createLifecycle} = await import('../frontend/src/workspace/lifecycle.js');
+  const {createLifecycle} = await import('../src/frontend/src/workspace/lifecycle.js');
   const window = new EventTarget();
   const calls = [];
   const lifecycle = createLifecycle({window, bind() {}, refreshLanguage() {},
@@ -84,7 +84,7 @@ test('resume before initial readiness and repeated online events reconcile once 
   assert.deepEqual(calls, ['disconnect','connect','library.changed','library.changed','disconnect']);
 });
 test('desktop close merges requests and flushes edits made during placeholder cleanup', async () => {
-  const {createLifecycle} = await import('../frontend/src/workspace/lifecycle.js');
+  const {createLifecycle} = await import('../src/frontend/src/workspace/lifecycle.js');
   const window = new EventTarget(), calls = [];
   let close, finish, dirty = false;
   window.runtime = {EventsOn(_, callback) { close = callback; }, EventsEmit:name => calls.push(name)};
@@ -101,7 +101,7 @@ test('desktop close merges requests and flushes edits made during placeholder cl
   assert.deepEqual(calls, ['save','save','workspace:closing','locknote:close-ready']);
 });
 test('degraded startup connects once and queues reconciliation only after bindings exist', async () => {
-  const {createLifecycle} = await import('../frontend/src/workspace/lifecycle.js');
+  const {createLifecycle} = await import('../src/frontend/src/workspace/lifecycle.js');
   const calls = [];
   const lifecycle = createLifecycle({window:new EventTarget(), bind() {}, refreshLanguage() {},
     connectEvents:() => calls.push('connect'), handleChange:change => calls.push(change)});
@@ -112,8 +112,8 @@ test('degraded startup connects once and queues reconciliation only after bindin
   assert.deepEqual(calls, ['connect', {type:'library.changed', reconcile:true}]);
 });
 test('a failed close save can retry and a disposed window never acknowledges late cleanup', async () => {
-  const {createLifecycle} = await import('../frontend/src/workspace/lifecycle.js');
-  const {createWriteCoordinator} = await import('../frontend/src/workspace/write-coordinator.js');
+  const {createLifecycle} = await import('../src/frontend/src/workspace/lifecycle.js');
+  const {createWriteCoordinator} = await import('../src/frontend/src/workspace/write-coordinator.js');
   for (const exit of [false, true]) {
     const window = new EventTarget(), writes = {}, calls = [];
     let close, finish, attempts = 0;

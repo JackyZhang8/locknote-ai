@@ -4,7 +4,7 @@
 
 main 默认进入 runGUI → 数据目录 → store.Open → 迁移和索引 → 默认数据 → Token → 插件管理器 → HTTP/MCP → wails.Run → DOM Ready → React → 工作区元数据、列表及当前笔记 → 首次可交互。
 
-新增 internal/startup 记录 startup.data_dir、database.open/migrate/indexes/fts/seed、token、plugins、http、wails、dom_ready。Stage 是阶段耗时，Mark 是进程内累计时间，嵌套阶段不能相加。wails 标记在调用阻塞式 wails.Run 前写入，不将整个应用生命周期计为启动时间；WebView 创建尚无独立精确指标。
+新增 src/internal/startup 记录 startup.data_dir、database.open/migrate/indexes/fts/seed、token、plugins、http、wails、dom_ready。Stage 是阶段耗时，Mark 是进程内累计时间，嵌套阶段不能相加。wails 标记在调用阻塞式 wails.Run 前写入，不将整个应用生命周期计为启动时间；WebView 创建尚无独立精确指标。
 
 ## 数据库
 

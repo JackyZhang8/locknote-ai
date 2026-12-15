@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$ROOT_DIR"
+cd "$ROOT_DIR/src"
 
 # wails 在 ~/go/bin，go 在 /usr/local/go；wails 内部还要用 sysctl/clang 等系统命令，
 # 所以把系统目录也显式放进 PATH，避免从非登录 shell 启动时找不到。

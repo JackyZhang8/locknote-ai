@@ -2,21 +2,29 @@
 
 ## Project Structure & Module Organization
 
-Locknote MCP is a Go 1.24 application with a Wails desktop window and an embedded HTTP/MCP server. `main.go` handles CLI modes; `gui.go` integrates Wails and the server. Backend packages live in `internal/`: `store/` manages SQLite persistence, `api/` provides REST and events, `mcp/` implements tools and transports, and `textutil/` contains text helpers. `web/` contains plain JavaScript, HTML, CSS, localization, and Markdown rendering. Tests sit beside Go sources as `*_test.go`. `build/` holds desktop assets and generated application bundles.
+Locknote AI is a Go 1.24 application with a Wails desktop window and an embedded HTTP/MCP server. Application code and build configuration live under `src/`: `main.go` handles CLI modes, `gui.go` integrates Wails and the server, and `internal/` contains persistence, REST, MCP, plugins, and text helpers. `src/frontend/` contains the React/TypeScript/Vite interface; Go tests sit beside their sources. `src/build/` holds desktop assets and generated bundles, and `src/tools/plugin-pack/` provides plugin packaging. The sole application version source is `src/VERSION`.
+
+Repository-level automation remains in `scripts/`, `tests/`, and `tools/`; plugin examples and SDK declarations remain in `examples/` and `sdk/`. Published packages go to root `dist/`.
 
 ## Build, Test, and Development Commands
 
-- `./dev.sh`: start Wails development with desktop reload support; requires Wails v2.12.0 and the platform toolchain.
-- `go test ./...`: run Go tests, including storage, MCP, and desktop resource integration.
-- `go vet ./...`: check Go code for common correctness issues.
-- `wails build -skipbindings`: package the desktop application under `build/bin/`.
-- `go build -o /tmp/locknote-mcp .`: build an executable; run `/tmp/locknote-mcp serve` for HTTP service without a window.
+Run these commands from the repository root:
 
-The frontend has no bundler or npm build step. Embedded `web/` changes require restarting development or rebuilding the executable.
+- `./dev.sh`: start Wails development with desktop reload support; requires Wails v2.12.0 and the platform toolchain.
+- `npm --prefix src/frontend ci`: install locked frontend dependencies.
+- `npm --prefix src/frontend run build`: build the frontend assets embedded by Go and synchronize Wails version metadata.
+- `npm --prefix src/frontend test`: run frontend type checks and regression tests.
+- `go -C src test ./...`: run Go tests, including storage, MCP, plugin packaging, and desktop resource integration.
+- `go -C src vet ./...`: check Go code for common correctness issues.
+- `(cd src && wails build -skipbindings)`: package the desktop application under `src/build/bin/`.
+- `go -C src build -o /tmp/locknote-ai .`: build an executable; run `/tmp/locknote-ai serve` for HTTP service without a window.
+- `go -C src run ./tools/plugin-pack -dir ../examples/plugins/outline -out ../dist/plugins`: package an example plugin.
+
+Build the frontend before the first Go test or build. Changes to embedded frontend assets require restarting or rebuilding the executable.
 
 ## Coding Style & Naming Conventions
 
-Format Go with `gofmt`; use standard Go naming, tabs, and lowercase package names. Follow existing frontend conventions: two-space indentation, camelCase functions, and descriptive DOM IDs. Keep user-facing translations in `web/i18n.js`. Preserve the separation between persistence, REST handlers, and MCP protocol code. Avoid editing generated `web/wailsjs/` runtime files or packaged binaries.
+Format Go with `gofmt`; use standard Go naming, tabs, and lowercase package names. Follow existing frontend conventions: two-space indentation, camelCase functions, and descriptive DOM IDs. Keep user-facing translations with the existing locale definitions in `src/frontend/src/`. Preserve the separation between persistence, REST handlers, and MCP protocol code. Avoid editing generated `src/frontend/wailsjs/` runtime files or packaged binaries.
 
 ## Testing Guidelines
 
@@ -24,7 +32,7 @@ Use Go’s standard `testing` package and descriptive `TestBehavior` names. Stor
 
 ## Commit & Pull Request Guidelines
 
-This checkout has no Git metadata, so existing commit conventions cannot be verified. Use concise imperative subjects describing one change. Pull requests should explain the problem, resulting behavior, and verification commands; link relevant issues and include screenshots for visible interface changes.
+Use concise imperative subjects describing one change. Pull requests should explain the problem, resulting behavior, and verification commands; link relevant issues and include screenshots for visible interface changes.
 
 ## Security & Configuration
 

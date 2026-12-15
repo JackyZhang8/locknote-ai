@@ -1,20 +1,20 @@
 $ErrorActionPreference = 'Stop'
-$config = Get-Content wails.json -Raw | ConvertFrom-Json
+$config = Get-Content src/wails.json -Raw | ConvertFrom-Json
 $AppExe = $config.outputfilename + '.exe'
 if ($AppExe -ne 'locknote-ai.exe') { throw "Unexpected executable: $AppExe" }
-$binary = (Resolve-Path (Join-Path 'build/bin' $AppExe)).Path
+$binary = (Resolve-Path (Join-Path 'src/build/bin' $AppExe)).Path
 if ((Get-Item $binary).Length -lt 1024) { throw 'Application executable is invalid' }
-if (Test-Path build/bin/locknote-mcp.exe) { throw 'Stale locknote-mcp.exe in build output' }
-$version = (Get-Content VERSION -Raw).Trim().TrimStart('v')
+if (Test-Path src/build/bin/locknote-mcp.exe) { throw 'Stale locknote-mcp.exe in build output' }
+$version = (Get-Content src/VERSION -Raw).Trim().TrimStart('v')
 if ($env:RELEASE_VERSION -and $version -ne $env:RELEASE_VERSION) { throw 'Release version mismatch' }
 New-Item -ItemType Directory -Force dist | Out-Null
 $name = "locknote-ai-$version-windows-x64"
-$installers = @(Get-ChildItem build/bin -Filter '*installer.exe')
+$installers = @(Get-ChildItem src/build/bin -Filter '*installer.exe')
 if ($installers.Count -ne 1) { throw 'Expected exactly one NSIS installer' }
 Copy-Item $installers[0].FullName "dist/$name.exe"
-candle.exe -nologo -arch x64 -ext WixUIExtension "-dVersion=$version" "-dBinary=$binary" "-dAppExe=$AppExe" -out build/packaging/windows.wixobj build/packaging/windows.wxs
+candle.exe -nologo -arch x64 -ext WixUIExtension "-dVersion=$version" "-dBinary=$binary" "-dAppExe=$AppExe" -out src/build/packaging/windows.wixobj src/build/packaging/windows.wxs
 if ($LASTEXITCODE -ne 0) { throw 'WiX compilation failed' }
-light.exe -nologo -ext WixUIExtension -spdb -out "dist/$name.msi" build/packaging/windows.wixobj
+light.exe -nologo -ext WixUIExtension -spdb -out "dist/$name.msi" src/build/packaging/windows.wixobj
 if ($LASTEXITCODE -ne 0) { throw 'MSI linking failed' }
 # Inspect the actual MSI file table and extracted binary, not just source XML.
 $installer = New-Object -ComObject WindowsInstaller.Installer

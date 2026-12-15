@@ -7,7 +7,7 @@
     <MediaTemplate EmbedCab="yes" />
     <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
     <UIRef Id="WixUI_InstallDir" />
-    <WixVariable Id="WixUILicenseRtf" Value="build/packaging/license.rtf" />
+    <WixVariable Id="WixUILicenseRtf" Value="src/build/packaging/license.rtf" />
     <Property Id="WEBVIEW2_MACHINE32"><RegistrySearch Id="WebViewMachine32" Root="HKLM" Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw" Win64="no" /></Property>
     <Property Id="WEBVIEW2_MACHINE64"><RegistrySearch Id="WebViewMachine64" Root="HKLM" Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw" Win64="yes" /></Property>
     <Property Id="WEBVIEW2_USER32"><RegistrySearch Id="WebViewUser32" Root="HKCU" Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw" Win64="no" /></Property>

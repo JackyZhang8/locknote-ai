@@ -16,7 +16,7 @@
 ## 复现后端规模测试
 
 ~~~sh
-go test ./internal/store -run '^$' -bench BenchmarkStartupScale -benchtime=1x -count=1
+go -C src test ./internal/store -run '^$' -bench BenchmarkStartupScale -benchtime=1x -count=1
 ~~~
 
 benchmark 使用临时数据库，准备阶段批量写入合成行并显式重建索引；测量阶段走正常 Open 及完整检查，验证笔记数量。它不测量 CreateNote 吞吐。不要对真实资料库运行压力写入。
